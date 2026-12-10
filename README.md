@@ -1,0 +1,48 @@
+# SGI Billar
+
+Punto de venta local para un billar y bar. Usa Laravel 13, Blade, Tailwind, Alpine.js y SQLite. Trabaja en pesos colombianos y usa la hora de Colombia.
+
+## Instalación en Laravel Herd
+
+Con PHP 8.3 o posterior, Composer y Node 22.12 o posterior, ejecuta estos comandos desde la carpeta del proyecto en una instalación nueva.
+
+```sh
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate --seed
+npm ci
+npm run build
+herd link sgi-billar
+```
+
+Abre [sgi-billar.test](http://sgi-billar.test). SQLite se guarda en `database/database.sqlite`. El seeder carga 8 mesas y 12 productos de demostración.
+
+| Rol | Correo | Contraseña inicial |
+| --- | --- | --- |
+| Administrador | admin@billar.com | password |
+| Mesero | mesero@billar.com | password |
+
+Cambia las contraseñas de demostración desde **Gestión** antes de operar con datos reales.
+
+## Operación
+
+1. El administrador abre un turno desde **Caja** y registra la base de efectivo.
+2. El mesero abre una mesa, registra partidas o consumos y emite la pre-cuenta. Cada pedido descuenta existencias. Para el tiempo libre, se cobra por minuto iniciado con la tarifa vigente al iniciar y redondeo al peso.
+3. En **Cobrar**, selecciona el saldo completo, partes iguales o ítems de la comanda. Cada abono queda registrado. Una vez recibido el primer abono, la comanda queda fija y todavía se puede cobrar todo el saldo en una sola operación.
+4. Al completar el pago se libera la mesa. En la tirilla elige 58 u 80 mm y selecciona ese mismo papel en el diálogo de impresión. El administrador puede reimprimir desde **Finanzas**.
+5. El administrador verifica lo recibido por cada medio de pago y cierra el turno. La base y los gastos marcados para ese turno forman parte del arqueo.
+
+El panel financiero reconoce ventas y costo de mercancía en la fecha de la factura final. El gráfico de recaudo y el arqueo usan la fecha y el turno de cada abono. Las compras actualizan el costo unitario para las ventas siguientes. Los detalles anteriores conservan precio y costo. Los ingresos por juego se atribuyen a la mesa donde se registró la partida o se inició el cronómetro.
+
+La factura final se imprime como comprobante interno del POS. El sistema funciona con registro manual de los medios de pago.
+
+## Pruebas
+
+```sh
+npm run build
+vendor/bin/phpunit
+```
+
+La suite usa SQLite en memoria.

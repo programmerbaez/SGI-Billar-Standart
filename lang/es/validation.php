@@ -1,0 +1,32 @@
+<?php
+
+return [
+    'required' => 'El campo :attribute es obligatorio.',
+    'required_if' => 'El campo :attribute es obligatorio para esta operación.',
+    'array' => 'El campo :attribute debe ser una lista válida.',
+    'boolean' => 'El campo :attribute debe ser sí o no.',
+    'integer' => 'El campo :attribute debe ser un número entero.',
+    'string' => 'El campo :attribute debe ser texto.',
+    'email' => 'Escribe un correo electrónico válido.',
+    'exists' => 'La opción seleccionada en :attribute no está disponible.',
+    'unique' => 'El valor de :attribute ya está en uso.',
+    'in' => 'La opción seleccionada en :attribute no es válida.',
+    'not_in' => 'El valor de :attribute no está permitido.',
+    'distinct' => 'El campo :attribute contiene un valor repetido.',
+    'uuid' => 'La referencia de la operación no es válida.',
+    'size' => ['string' => 'El campo :attribute debe tener :size caracteres.'],
+    'min' => ['numeric' => 'El campo :attribute debe ser como mínimo :min.', 'string' => 'El campo :attribute debe tener al menos :min caracteres.'],
+    'max' => ['numeric' => 'El campo :attribute no puede superar :max.', 'string' => 'El campo :attribute no puede superar :max caracteres.', 'array' => 'El campo :attribute admite hasta :max elementos.'],
+    'between' => ['numeric' => 'El campo :attribute debe estar entre :min y :max.'],
+    'date_format' => 'El campo :attribute debe ser una fecha válida en formato año-mes-día.',
+    'after_or_equal' => 'La fecha final debe ser igual o posterior a la inicial.',
+    'before_or_equal' => 'La fecha no puede ser posterior a hoy.',
+    'attributes' => [
+        'email' => 'correo electrónico', 'password' => 'contraseña', 'name' => 'nombre',
+        'role' => 'rol', 'modo' => 'tipo de cobro', 'operacion' => 'referencia de pago',
+        'medios' => 'medios de pago', 'medios.*' => 'importe del medio de pago',
+        'mesa_id' => 'mesa de destino', 'producto_id' => 'producto', 'items' => 'ítems',
+        'items.*' => 'ítem', 'recibido' => 'efectivo recibido', 'real.*' => 'importe real',
+        'metodo_pago' => 'medio de pago', 'revision' => 'referencia del arqueo',
+    ],
+];

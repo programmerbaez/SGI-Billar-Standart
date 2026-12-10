@@ -1,0 +1,1 @@
+<x-layout titulo="Demasiados intentos"><h1>Demasiados intentos</h1><p class="muted mt-3">Espera un minuto antes de intentar ingresar de nuevo.</p><a class="back mt-3" href="{{ route('login') }}">Volver al ingreso</a></x-layout>
