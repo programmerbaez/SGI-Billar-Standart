@@ -50,8 +50,8 @@
             </div>
         </div>
         <div class="floor-layout" :class="{ 'has-selection': !!selected && mode === 'floor', 'is-nonfloor': mode !== 'floor' }">
-            <section class="floor-viewport panel" aria-label="Plano de la sala" x-show="mode === 'floor'">
-                <div class="floor-canvas" data-floor-viewport :class="{ 'show-grid': grid }" @wheel="zoomAtPointer($event, $event.deltaY < 0 ? 0.1 : -0.1)" @pointerdown="startPan($event)" @pointermove="movePan($event)" @pointerup="endPan()" @pointerleave="endPan()" @pointercancel="endPan()" @touchstart.passive="startPinch($event)" @touchmove.prevent="movePinch($event)" @touchend="endPinch()" @keydown="keydown($event)" tabindex="0" aria-label="Plano. Arrastra para mover; usa + y − para acercar, flechas para desplazar y 0 para restablecer.">
+            <section class="floor-viewport panel" aria-label="Plano de la sala" x-show="mode === 'floor'" x-ref="floorViewport">
+                <div class="floor-canvas" data-floor-viewport :class="{ 'show-grid': grid }" @wheel="if ($event.ctrlKey || $event.metaKey) zoomAtPointer($event, $event.deltaY < 0 ? 0.1 : -0.1)" @pointerdown="startPan($event)" @pointermove="movePan($event)" @pointerup="endPan()" @pointerleave="endPan()" @pointercancel="endPan()" @touchstart.passive="startPinch($event)" @touchmove.prevent="movePinch($event)" @touchend="endPinch()" @keydown="keydown($event)" tabindex="0" aria-label="Plano. Arrastra para desplazar; usa Ctrl + rueda o los controles para acercar.">
                     <svg class="floor-room" data-floor-svg role="img" aria-label="Plano interactivo de la sala" preserveAspectRatio="xMidYMid meet">
                         <g data-floor-scene :transform="sceneTransform">
                             <rect data-floor-background x="0" y="0" :width="Math.max(1, Number(plan?.width) || 1200)" :height="Math.max(1, Number(plan?.height) || 800)" rx="18"/>
@@ -90,11 +90,13 @@
                     <button type="button" class="button secondary" @click="setMode('list')">Ver lista</button>
                 </div>
                 <div class="floor-controls" aria-label="Controles del plano">
-                    <button type="button" aria-label="Alejar" @click="zoomBy(-0.1)">−</button><span x-text="`${Math.round(((camera?.scale || 1) / (camera?.fitScale || 1)) * 100)}%`"></span>
-                    <button type="button" aria-label="Acercar" @click="zoomBy(0.1)">+</button><button type="button" @click="fit('content')">Ajustar</button>
-                    <button type="button" @click="fit('plan')">Centrar plano</button><button type="button" @click="resetCamera()">Restablecer</button><button type="button" :aria-pressed="grid" @click="toggleGrid()">Cuadrícula</button>
-                    @if($isAdmin)<a class="floor-editor-link" href="{{ route('planos.editor') }}">Editar plano</a>@endif
+                    <button type="button" aria-label="Alejar" title="Alejar" @click="zoomBy(-0.1)">−</button>
+                    <button type="button" class="auto-indicator" :aria-pressed="camera.autoFitEnabled" :aria-label="camera.autoFitEnabled ? 'Ajuste automático activo' : 'Volver al ajuste automático'" :title="camera.autoFitEnabled ? 'Ajuste automático activo' : 'Volver al ajuste automático'" @click="resetCamera()" x-text="camera.autoFitEnabled ? 'Auto' : 'Manual'"></button>
+                    <button type="button" aria-label="Acercar" title="Acercar" @click="zoomBy(0.1)">+</button>
+                    <button type="button" aria-label="Ajustar a pantalla" title="Ajustar a pantalla" @click="resetCamera()">⤢</button>
+                    <button type="button" aria-label="Pantalla completa del plano" title="Pantalla completa" @click="$refs.floorViewport.requestFullscreen?.()">⛶</button>
                 </div>
+                @if($isAdmin)<a class="floor-editor-link" href="{{ route('planos.editor') }}">Editar plano</a>@endif
             </section>
             <aside class="floor-detail panel" :class="{ 'is-open': !!selected }" x-show="selected" x-cloak aria-live="polite">
                 <template x-if="selected">

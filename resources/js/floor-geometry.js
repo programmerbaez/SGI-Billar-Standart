@@ -230,6 +230,30 @@ export function fitCamera(bounds, viewport, base, options = {}) {
     };
 }
 
+export function fitContentCamera(bounds, viewport, options = {}) {
+    const width = Math.max(0, finite(viewport?.width));
+    const height = Math.max(0, finite(viewport?.height));
+    const margin = Math.max(0, finite(options.margin, 16));
+    const paddingLeft = Math.max(0, finite(options.paddingLeft, margin));
+    const paddingRight = Math.max(0, finite(options.paddingRight, margin));
+    const paddingTop = Math.max(0, finite(options.paddingTop, margin));
+    const paddingBottom = Math.max(0, finite(options.paddingBottom, margin));
+    const x = finite(bounds?.x);
+    const y = finite(bounds?.y);
+    const contentWidth = Math.max(1, finite(bounds?.width, 1));
+    const contentHeight = Math.max(1, finite(bounds?.height, 1));
+    const availableWidth = Math.max(1, width - paddingLeft - paddingRight);
+    const availableHeight = Math.max(1, height - paddingTop - paddingBottom);
+    const scale = clampScale(Math.min(availableWidth / contentWidth, availableHeight / contentHeight), 0.0001, options.maxZoom ?? 6);
+
+    return {
+        scale,
+        fitScale: scale,
+        translateX: paddingLeft + (availableWidth - contentWidth * scale) / 2 - x * scale,
+        translateY: paddingTop + (availableHeight - contentHeight * scale) / 2 - y * scale,
+    };
+}
+
 export function zoomCameraAtPoint(camera, requestedScale, point, options = {}) {
     const scale = clampScale(requestedScale, options.minZoom, options.maxZoom);
     const currentScale = Math.max(0.0001, finite(camera?.scale, 1));

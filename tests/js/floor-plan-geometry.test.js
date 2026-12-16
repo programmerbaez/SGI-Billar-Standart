@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planDimensions, layoutBounds, basePlanTransform, fitCamera, zoomCameraAtPoint, tablePlacement, distributeTables, tablesForPlan } from '../../resources/js/floor-geometry.js';
+import { planDimensions, layoutBounds, basePlanTransform, fitContentCamera, fitCamera, zoomCameraAtPoint, tablePlacement, distributeTables, tablesForPlan } from '../../resources/js/floor-geometry.js';
 
 test('empty and invalid plans fall back to safe full-plan dimensions', () => {
     assert.deepEqual(planDimensions({ width: 0, height: -2 }), { width: 800, height: 520 });
@@ -33,6 +33,38 @@ test('fit can contain plans at the maximum persisted dimensions', () => {
     assert.ok(camera.scale < 0.12);
     assert.ok(dimensions.width * camera.scale <= viewport.width - 64);
     assert.ok(dimensions.height * camera.scale <= viewport.height - 64);
+});
+
+test('content fit handles negative and rotated bounds across operational viewport sizes', () => {
+    const counts = [1, 4, 8, 16, 24, 50, 100];
+    const viewports = [
+        { width: 360, height: 800 }, { width: 768, height: 1024 }, { width: 1024, height: 768 },
+        { width: 1280, height: 800 }, { width: 1366, height: 768 }, { width: 1440, height: 900 },
+        { width: 1920, height: 1080 },
+    ];
+
+    for (const count of counts) {
+        const tables = Array.from({ length: count }, (_, index) => ({
+            x: (index % 10) * 210 - 80,
+            y: Math.floor(index / 10) * 150 + 140,
+            width: index % 2 ? 240 : 180,
+            height: index % 2 ? 110 : 120,
+            rotation: index % 3 ? 0 : 45,
+            label: `Table ${index + 1}`,
+        }));
+        const bounds = layoutBounds({ plan: { width: 2400, height: 1800 }, elements: tables });
+
+        for (const viewport of viewports) {
+            const camera = fitContentCamera(bounds, viewport, { paddingLeft: 20, paddingRight: 35, paddingTop: 16, paddingBottom: 24 });
+            const left = bounds.x * camera.scale + camera.translateX;
+            const top = bounds.y * camera.scale + camera.translateY;
+            const right = (bounds.x + bounds.width) * camera.scale + camera.translateX;
+            const bottom = (bounds.y + bounds.height) * camera.scale + camera.translateY;
+
+            assert.ok(left >= 19.99 && top >= 15.99);
+            assert.ok(right <= viewport.width - 34.99 && bottom <= viewport.height - 23.99);
+        }
+    }
 });
 
 test('element top-left is converted to a rendered table center while preserving dimensions and rotation', () => {

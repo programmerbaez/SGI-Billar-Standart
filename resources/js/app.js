@@ -496,7 +496,7 @@ Alpine.data('floorEditor', () => ({
     },
 }));
 
-import { planDimensions, layoutBounds, basePlanTransform, fitCamera, zoomCameraAtPoint, cameraMatrix, tablePlacement, distributeTables, tablesForPlan } from './floor-geometry.js';
+import { planDimensions, layoutBounds, fitContentCamera, zoomCameraAtPoint, cameraMatrix, tablePlacement, distributeTables, tablesForPlan } from './floor-geometry.js';
 
 Alpine.data('floorPlan', () => ({
     tables: [],
@@ -526,8 +526,7 @@ Alpine.data('floorPlan', () => ({
     scene: null,
     pointers: new Map(),
     panStart: null,
-    get sceneTransform() { return cameraMatrix(this.baseTransform, this.camera); },
-    get baseTransform() { return basePlanTransform(this.plan, this.viewportSize); },
+    get sceneTransform() { return cameraMatrix({ scale: 1, x: 0, y: 0 }, this.camera); },
     get visibleTables() {
         const query = this.query.trim().toLocaleLowerCase('es-CO');
         return this.tables.filter(table => (!this.filter || table.estado === this.filter)
@@ -557,7 +556,10 @@ Alpine.data('floorPlan', () => ({
                 if (rect.width <= 0 || rect.height <= 0) return;
                 this.viewportSize = { width: rect.width, height: rect.height };
                 svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
-                if (this.camera.autoFitEnabled && (rect.width !== previousWidth || rect.height !== previousHeight)) this.fit(this.camera.zoomMode);
+                if ((rect.width !== previousWidth || rect.height !== previousHeight) && (this.camera.autoFitEnabled || this.mode === 'floor')) {
+                    this.camera.autoFitEnabled = true;
+                    this.fit(this.camera.zoomMode);
+                }
                 previousWidth = rect.width;
                 previousHeight = rect.height;
             };
@@ -578,11 +580,6 @@ Alpine.data('floorPlan', () => ({
             const saved = JSON.parse(sessionStorage.getItem('sgi-floor-state') || 'null');
             if (saved && typeof saved === 'object') {
                 this.mode = ['floor', 'grid', 'list'].includes(saved.mode) ? saved.mode : 'floor';
-                this.zoom = Number.isFinite(saved.zoom) ? Math.min(2.2, Math.max(.65, saved.zoom)) : 1;
-                this.pan = {
-                    x: Number.isFinite(saved.pan?.x) ? saved.pan.x : 0,
-                    y: Number.isFinite(saved.pan?.y) ? saved.pan.y : 0,
-                };
                 this.filter = typeof saved.filter === 'string' ? saved.filter : '';
                 this.query = typeof saved.query === 'string' ? saved.query : '';
                 this.pendingSelectionId = Number.isInteger(saved.selectedId) ? saved.selectedId : null;
@@ -599,7 +596,7 @@ Alpine.data('floorPlan', () => ({
         const persist = () => {
             try {
                 sessionStorage.setItem('sgi-floor-state', JSON.stringify({
-                    mode: this.mode, zoom: this.zoom, pan: this.pan, filter: this.filter,
+                    mode: this.mode, filter: this.filter,
                     query: this.query, selectedId: this.selected?.id || null,
                 }));
             } catch {}
@@ -692,7 +689,22 @@ Alpine.data('floorPlan', () => ({
             })
             .finally(() => { if (this.planRequestController === controller) this.planRequestController = null; });
     },
-    setMode(mode) { if (['floor', 'grid', 'list'].includes(mode)) { this.mode = mode; this.grid = mode === 'grid'; } },
+    setMode(mode) {
+        if (!['floor', 'grid', 'list'].includes(mode)) return;
+        this.mode = mode;
+        this.grid = mode === 'grid';
+        if (mode === 'floor') {
+            this.camera.autoFitEnabled = true;
+            this.$nextTick(() => {
+            const viewport = this.$root.querySelector('[data-floor-viewport]');
+            const rect = viewport?.getBoundingClientRect();
+            if (rect?.width > 0 && rect?.height > 0) {
+                this.viewportSize = { width: rect.width, height: rect.height };
+                this.fit('content');
+            }
+            });
+        }
+    },
     fit(mode = 'content') {
         this.camera.zoomMode = mode;
         if (this.viewportSize.width <= 1 || this.viewportSize.height <= 1) return;
@@ -711,11 +723,19 @@ Alpine.data('floorPlan', () => ({
                 ...this.geometry,
                 elements: [...(this.geometry.elements || []), ...tableElements],
             });
-        const fitted = fitCamera(bounds, this.viewportSize, this.baseTransform, this.camera);
+        const detailPanelWidth = this.selected && window.innerWidth > 1050 ? 320 : 0;
+        const fitted = fitContentCamera(bounds, this.viewportSize, {
+            ...this.camera,
+            paddingRight: detailPanelWidth + 16,
+            paddingLeft: 16,
+            paddingTop: 16,
+            paddingBottom: 16,
+        });
         this.camera = { ...this.camera, ...fitted, autoFitEnabled: true };
     },
-    resetCamera() { this.camera.autoFitEnabled = true; this.fit('plan'); },
+    resetCamera() { this.camera.autoFitEnabled = true; this.fit('content'); },
     zoomAtPointer(event, delta) {
+        if (event.type === 'wheel' && !event.ctrlKey && !event.metaKey) return;
         event.preventDefault?.();
         const rect = this.$root.querySelector('[data-floor-svg]')?.getBoundingClientRect();
         if (!rect) return;
@@ -729,6 +749,7 @@ Alpine.data('floorPlan', () => ({
     },
     toggleGrid() { this.grid = !this.grid; },
     startPan(event) {
+        if (event.target.closest('button,a')) return;
         if (event.target.closest('.floor-table-svg')) return;
         this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
         this.panStart = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -744,6 +765,7 @@ Alpine.data('floorPlan', () => ({
         if (Math.hypot(dx, dy) > 4) { this.panStart.moved = true; this.camera.autoFitEnabled = false; }
         if (this.panStart.moved) {
             this.camera.translateX += dx; this.camera.translateY += dy;
+            this.camera.autoFitEnabled = false;
             this.panStart.x = event.clientX; this.panStart.y = event.clientY;
         }
     },
