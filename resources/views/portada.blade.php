@@ -32,8 +32,13 @@
         <a class="brand" href="{{ route('portada') }}">
             @if($establecimiento->logoUrl()) <img class="club-logo" src="{{ $establecimiento->logoUrl() }}" alt="">
             @else <span class="brand-icon"><x-icon name="marca"/></span> @endif
-            <span>{{ $establecimiento->nombre_comercial }}</span>
+            <span>SGI Billar</span>
         </a>
+        <nav aria-label="Secciones">
+            <a href="#pool">Pool</a>
+            <a href="#tres-bandas">Tres bandas</a>
+            <a href="#bar-social">Bar y zona social</a>
+        </nav>
         @auth
             <a class="button secondary" href="{{ route('tablero') }}">Abrir tablero <x-icon name="flecha"/></a>
         @else
@@ -54,9 +59,9 @@
         <section id="espacios" class="portada-espacios">
             <div class="section-heading"><div class="eyebrow">Un lugar para cada plan</div><h2>Nuestros espacios</h2></div>
             <div class="space-grid">
-                <article class="space-card"><span class="space-number">01 / EL JUEGO</span><x-icon name="triangulo"/><h3>Billar</h3><p>Mesas de pool y tres bandas para una partida entre amigos o un rato de práctica.</p></article>
-                <article class="space-card"><span class="space-number">02 / LA PAUSA</span><x-icon name="copa"/><h3>Bar</h3><p>Bebidas para acompañar la partida, desde opciones sin alcohol hasta algo para brindar.</p></article>
-                <article class="space-card"><span class="space-number">03 / LA CHARLA</span><x-icon name="marca"/><h3>Zona social</h3><p>Un espacio para sentarse, ponerse al día y disfrutar juntos, dentro o fuera del juego.</p></article>
+                <article id="pool" class="space-card"><span class="space-number">EL JUEGO</span><x-icon name="triangulo"/><h3>Pool</h3><p>Mesas para una partida entre amigos o un rato de práctica.</p></article>
+                <article id="tres-bandas" class="space-card"><span class="space-number">LA TÉCNICA</span><x-icon name="triangulo"/><h3>Tres bandas</h3><p>Un espacio para disfrutar la precisión y el ritmo de esta modalidad.</p></article>
+                <article id="bar-social" class="space-card"><span class="space-number">LA PAUSA</span><x-icon name="copa"/><h3>Bar y zona social</h3><p>Bebidas y un lugar para sentarse, ponerse al día y compartir.</p></article>
             </div>
         </section>
         <section class="club-note"><span class="eyebrow">El gusto de compartir</span><p>La mesa reúne. La buena compañía hace el resto.</p></section>
