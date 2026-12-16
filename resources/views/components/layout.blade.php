@@ -1,17 +1,25 @@
 @props(['titulo' => 'SGI Billar'])
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme-default="{{ $establecimiento->tema_predeterminado }}" data-accent-light="{{ $establecimiento->accentColor() }}" data-accent-dark="{{ $establecimiento->accentColor(true) }}">
     <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
         (() => {
-            const mode = localStorage.getItem('sgi-theme') || 'auto';
+            const modes = ['auto', 'light', 'dark'];
+            let saved = null;
+            try { saved = localStorage.getItem('sgi-theme'); } catch {}
+            const configured = document.documentElement.dataset.themeDefault;
+            const mode = modes.includes(saved) ? saved : (modes.includes(configured) ? configured : 'auto');
+            document.documentElement.dataset.themeMode = mode;
             const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
             document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+            document.documentElement.style.setProperty('--accion', dark
+                ? document.documentElement.dataset.accentDark
+                : document.documentElement.dataset.accentLight);
         })();
     </script>
-    <title>{{ $titulo }} · SGI Billar</title>
+    <title>{{ $titulo }} · {{ $establecimiento->nombre_comercial }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
@@ -19,7 +27,7 @@
 <div class="shell" x-data="{ collapsed: localStorage.getItem('sgi-sidebar') === 'collapsed' }" :class="{ 'is-collapsed': collapsed }" x-cloak>
     <aside class="sidebar">
         <div class="flex items-center justify-between gap-2">
-            <a class="brand" href="{{ route('tablero') }}"><span class="brand-icon"><x-icon name="marca"/></span><span>SGI <b>Billar</b><small>Billar & bar</small></span></a>
+            <a class="brand" href="{{ route('tablero') }}">@if($establecimiento->logoUrl())<img class="club-logo" src="{{ $establecimiento->logoUrl() }}" alt="">@else<span class="brand-icon"><x-icon name="marca"/></span>@endif<span>{{ $establecimiento->nombre_comercial }}<small>Billar & bar</small></span></a>
             <button class="sidebar-toggle" type="button" aria-label="Contraer menú" :aria-expanded="(!collapsed).toString()" @click="collapsed = !collapsed; localStorage.setItem('sgi-sidebar', collapsed ? 'collapsed' : 'expanded')"><x-icon name="mesas"/></button>
         </div>
         <nav aria-label="Menú principal" class="nav">

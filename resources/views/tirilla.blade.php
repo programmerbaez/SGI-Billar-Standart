@@ -16,8 +16,10 @@
             </div>
         </header>
         <article class="receipt" :class="ancho === '58' ? 'receipt-58' : 'receipt-80'">
-            <header><x-icon name="marca"/><h1>SGI Billar</h1><b>{{ $factura ? 'Factura final '.$factura->numero_factura : 'Pre-cuenta #'.$cuenta->id }}</b>
+            <header>@if($establecimiento->logoUrl())<img class="receipt-logo" src="{{ $establecimiento->logoUrl() }}" alt="">@else<x-icon name="marca"/>@endif<h1>{{ $establecimiento->nombre_comercial }}</h1><b>{{ $factura ? 'Factura final '.$factura->numero_factura : 'Pre-cuenta #'.$cuenta->id }}</b>
                 <small class="receipt-notice">Comprobante interno · No es documento fiscal</small>
+                @if($establecimiento->comprobante_direccion)<div>{{ $establecimiento->comprobante_direccion }}</div>@endif
+                @if($establecimiento->comprobante_telefono)<div>{{ $establecimiento->comprobante_telefono }}</div>@endif
                 <div>{{ $factura?->mesa_nombre ?? $cuenta->mesa->nombre }}</div>
                 <div>{{ ($factura?->created_at ?? now())->format('d/m/Y H:i:s') }}</div>
             </header>
@@ -48,6 +50,9 @@
                     <div class="ticket-row"><b>Saldo pendiente</b><b>{{ $cop($total - $abonado) }}</b></div>
                 @endif
             </section>
+            @if($establecimiento->comprobante_mensaje)
+                <footer class="receipt-notice">{{ $establecimiento->comprobante_mensaje }}</footer>
+            @endif
         </article>
     </div>
 </x-layout>

@@ -106,7 +106,7 @@ class PlanoController extends Controller
         return response()->json(['data' => [
             'plan' => $plano->only(['id', 'name', 'width', 'height', 'version', 'active']),
             'zones' => $plano->zonas()->get()->map(fn ($zone) => $zone->only(['id', 'name', 'x', 'y', 'width', 'height', 'rotation', 'z_index', 'locked'])),
-            'elements' => $plano->elementos()->get()->map(fn ($element) => $this->elementData($element)),
+            'elements' => $plano->elementos()->with('mesa')->get()->map(fn ($element) => $this->elementData($element)),
         ]]);
     }
 

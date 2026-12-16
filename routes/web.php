@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoController;
 use App\Http\Controllers\CobroController;
+use App\Http\Controllers\ConfiguracionComercialController;
 use App\Http\Controllers\FinanzasController;
 use App\Http\Controllers\GestionController;
 use App\Http\Controllers\InventarioController;
@@ -33,6 +34,8 @@ Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
 });
 
 Route::prefix('admin')->middleware(['auth', 'rol:admin'])->group(function () {
+    Route::get('/establecimiento', [ConfiguracionComercialController::class, 'edit'])->name('establecimiento');
+    Route::put('/establecimiento', [ConfiguracionComercialController::class, 'update'])->name('establecimiento.actualizar');
     Route::get('/planos/editor/{plano?}', [PlanoController::class, 'editor'])->name('planos.editor');
     Route::post('/planos', [PlanoController::class, 'create'])->name('planos.create');
     Route::post('/planos/{plano}/activar', [PlanoController::class, 'activate'])->name('planos.activate');

@@ -1,27 +1,42 @@
 import Alpine from 'alpinejs';
 
+const validThemes = ['auto', 'light', 'dark'];
+let savedTheme = null;
+try {
+    savedTheme = localStorage.getItem('sgi-theme');
+} catch {}
+let themeMode = document.documentElement.dataset.themeMode
+    || (validThemes.includes(savedTheme) ? savedTheme : null)
+    || (validThemes.includes(document.documentElement.dataset.themeDefault) ? document.documentElement.dataset.themeDefault : 'auto');
 const applyTheme = mode => {
-    const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    themeMode = validThemes.includes(mode) ? mode : 'auto';
+    const root = document.documentElement;
+    const dark = themeMode === 'dark' || (themeMode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.themeMode = themeMode;
+    const accent = dark ? root.dataset.accentDark : root.dataset.accentLight;
+    if (accent) root.style.setProperty('--accion', accent);
 };
 
-const themeMode = localStorage.getItem('sgi-theme') || 'auto';
 applyTheme(themeMode);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if ((localStorage.getItem('sgi-theme') || 'auto') === 'auto') applyTheme('auto');
+    if (themeMode === 'auto') applyTheme('auto');
 });
 document.addEventListener('DOMContentLoaded', () => {
     const selector = document.querySelector('#theme-mode');
     if (selector) {
-        selector.value = localStorage.getItem('sgi-theme') || 'auto';
+        selector.value = themeMode;
         selector.addEventListener('change', () => {
-            localStorage.setItem('sgi-theme', selector.value);
+            try {
+                localStorage.setItem('sgi-theme', selector.value);
+            } catch {}
             applyTheme(selector.value);
         });
     }
     const clock = document.querySelector('[data-local-time]');
+    if (!clock) return;
     const updateClock = () => {
-        if (clock) clock.textContent = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date());
+        clock.textContent = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date());
     };
     updateClock();
     setInterval(updateClock, 30000);
@@ -399,6 +414,7 @@ Alpine.data('floorPlan', () => ({
     dragging: false,
     pointer: null,
     pollController: null,
+    pollTimer: null,
     get visibleTables() {
         const query = this.query.trim().toLocaleLowerCase('es-CO');
         return this.tables.filter(table => (!this.filter || table.estado === this.filter)
@@ -423,7 +439,9 @@ Alpine.data('floorPlan', () => ({
                 this.query = typeof saved.query === 'string' ? saved.query : '';
                 this.pendingSelectionId = Number.isInteger(saved.selectedId) ? saved.selectedId : null;
             }
-        } catch { sessionStorage.removeItem('sgi-floor-state'); }
+        } catch {
+            try { sessionStorage.removeItem('sgi-floor-state'); } catch {}
+        }
         this.$watch('tables', () => {
             if (this.pendingSelectionId) {
                 this.selected = this.tables.find(table => table.id === this.pendingSelectionId) || null;
@@ -431,14 +449,23 @@ Alpine.data('floorPlan', () => ({
             }
         });
         const persist = () => {
-            sessionStorage.setItem('sgi-floor-state', JSON.stringify({
-                mode: this.mode, zoom: this.zoom, pan: this.pan, filter: this.filter,
-                query: this.query, selectedId: this.selected?.id || null,
-            }));
+            try {
+                sessionStorage.setItem('sgi-floor-state', JSON.stringify({
+                    mode: this.mode, zoom: this.zoom, pan: this.pan, filter: this.filter,
+                    query: this.query, selectedId: this.selected?.id || null,
+                }));
+            } catch {}
         };
         ['mode', 'zoom', 'pan', 'filter', 'query', 'selected'].forEach(key => this.$watch(key, persist));
-        window.addEventListener('pagehide', persist, { once: true });
         this.refresh();
+        this.pollTimer = window.setInterval(() => {
+            if (!document.hidden) this.refresh();
+        }, 12000);
+    },
+    destroy() {
+        window.clearInterval(this.pollTimer);
+        this.pollController?.abort();
+        this.pollController = null;
     },
     distribute(tables) {
         const counts = { billar: 0, consumo: 0 };
@@ -728,9 +755,3 @@ document.addEventListener('submit', async event => {
 });
 
 window.addEventListener('popstate', () => location.reload());
-
-setInterval(() => {
-    const tablero = document.querySelector('.floor-page');
-    if (!tablero || document.hidden) return;
-    Alpine.$data(tablero).refresh();
-}, 12000);

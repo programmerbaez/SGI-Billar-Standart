@@ -1,5 +1,5 @@
 <x-layout titulo="Gestión">
-    <header class="page-head"><div><p class="eyebrow">Configuración y equipo</p><h1>Gestión del local</h1></div></header>
+    <header class="page-head"><div><p class="eyebrow">Configuración y equipo</p><h1>Gestión del local</h1></div><a class="button secondary" href="{{ route('establecimiento') }}">Identidad del establecimiento</a></header>
     <nav class="admin-tabs" aria-label="Secciones de gestión">
         @foreach(['mesas'=>'Mesas','planos'=>'Planos','usuarios'=>'Usuarios','auditoria'=>'Auditoría'] as $key=>$label)
             <a href="{{ route('gestion', ['tab' => $key]) }}" @if($tab === $key) aria-current="page" @endif>{{ $label }}</a>

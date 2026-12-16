@@ -12,6 +12,7 @@ cp .env.example .env
 php artisan key:generate
 touch database/database.sqlite
 php artisan migrate --seed
+php artisan storage:link
 npm ci
 npm run build
 herd link sgi-billar
@@ -25,6 +26,12 @@ Abre [sgi-billar.test](http://sgi-billar.test). SQLite se guarda en `database/da
 | Mesero | mesero@billar.com | password |
 
 Cambia las contraseñas de demostración desde **Gestión** antes de operar con datos reales.
+
+## Identidad del establecimiento
+
+Desde **Gestión → Identidad del establecimiento**, un administrador puede cambiar el nombre comercial, logo, tema predeterminado, color de acento y datos opcionales del comprobante. Los logos se guardan en el disco público local (`storage/app/public/branding`); `php artisan storage:link` habilita su publicación. Se aceptan imágenes JPG, PNG o WebP de hasta 2 MB. La preferencia de tema elegida en el navegador tiene prioridad sobre el valor predeterminado del establecimiento; al borrar `sgi-theme` del almacenamiento local vuelve a aplicarse el valor predeterminado.
+
+La configuración se guarda en `configuraciones_comerciales` y su migración es aditiva. Para una instalación existente, haz primero una copia verificada de SQLite (ver **Planos**) y luego ejecuta `php artisan migrate`; no uses `migrate:fresh`. Los datos opcionales de dirección, teléfono y mensaje aparecen en la tirilla. La tirilla siempre se identifica como comprobante interno, no fiscal.
 
 ## Planos
 
@@ -56,3 +63,5 @@ vendor/bin/phpunit
 ```
 
 La suite usa SQLite en memoria.
+
+Si el logo no se muestra después de configurarlo, verifica el enlace simbólico con `php artisan storage:link`. Las credenciales de demostración son solo para desarrollo; cámbialas antes de operar datos reales.
