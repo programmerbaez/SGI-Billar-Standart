@@ -27,7 +27,7 @@
         });
         $isAdmin = auth()->user()?->role === 'admin';
     @endphp
-    <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}" data-plans='@json($isAdmin ? $planos : [])' data-plan-url-base="{{ $isAdmin ? url('/admin/planos') : '' }}">
+        <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}" data-plans='@json($planos)' data-plan-url-base="{{ $isAdmin ? url('/admin/planos') : '' }}">
         <header class="page-head">
             <div><p class="eyebrow">Sala · En vivo</p><h1>Plano de mesas</h1></div>
             <div class="floor-live"><span></span> Sala abierta <span class="date">{{ now()->translatedFormat('j \\d\\e F, Y') }}</span></div>
@@ -53,7 +53,7 @@
             <section class="floor-viewport panel" aria-label="Plano de la sala" x-show="mode === 'floor'">
                 <div class="floor-canvas" data-floor-viewport :class="{ 'show-grid': grid }" @wheel="zoomAtPointer($event, $event.deltaY < 0 ? 0.1 : -0.1)" @pointerdown="startPan($event)" @pointermove="movePan($event)" @pointerup="endPan()" @pointerleave="endPan()" @pointercancel="endPan()" @touchstart.passive="startPinch($event)" @touchmove.prevent="movePinch($event)" @touchend="endPinch()" @keydown="keydown($event)" tabindex="0" aria-label="Plano. Arrastra para mover; usa + y − para acercar, flechas para desplazar y 0 para restablecer.">
                     <svg class="floor-room" data-floor-svg role="img" aria-label="Plano interactivo de la sala" preserveAspectRatio="xMidYMid meet">
-                        <g data-floor-scene>
+                        <g data-floor-scene :transform="sceneTransform">
                             <rect data-floor-background x="0" y="0" :width="Math.max(1, Number(plan?.width) || 1200)" :height="Math.max(1, Number(plan?.height) || 800)" rx="18"/>
                             <rect class="floor-boundary" x="12" y="12" :width="Math.max(1, (Number(plan?.width) || 1200) - 24)" :height="Math.max(1, (Number(plan?.height) || 800) - 24)" rx="16"/>
                             <template x-for="(zone, index) in zones || []" :key="zone.id ?? zone.client_key ?? index">
@@ -90,7 +90,7 @@
                     <button type="button" class="button secondary" @click="setMode('list')">Ver lista</button>
                 </div>
                 <div class="floor-controls" aria-label="Controles del plano">
-                    <button type="button" aria-label="Alejar" @click="zoomBy(-0.1)">−</button><span x-text="`${Math.round((camera?.scale || 1) * 100)}%`"></span>
+                    <button type="button" aria-label="Alejar" @click="zoomBy(-0.1)">−</button><span x-text="`${Math.round(((camera?.scale || 1) / (camera?.fitScale || 1)) * 100)}%`"></span>
                     <button type="button" aria-label="Acercar" @click="zoomBy(0.1)">+</button><button type="button" @click="fit('content')">Ajustar</button>
                     <button type="button" @click="fit('plan')">Centrar plano</button><button type="button" @click="resetCamera()">Restablecer</button><button type="button" :aria-pressed="grid" @click="toggleGrid()">Cuadrícula</button>
                     @if($isAdmin)<a class="floor-editor-link" href="{{ route('planos.editor') }}">Editar plano</a>@endif

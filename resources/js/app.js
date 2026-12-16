@@ -508,7 +508,7 @@ Alpine.data('floorPlan', () => ({
     scene: null,
     pointers: new Map(),
     panStart: null,
-    get sceneTransform() { return cameraMatrix({ scale: 1, x: 0, y: 0 }, this.camera); },
+    get sceneTransform() { return cameraMatrix(this.baseTransform, this.camera); },
     get baseTransform() { return basePlanTransform(this.plan, this.viewportSize); },
     get visibleTables() {
         const query = this.query.trim().toLocaleLowerCase('es-CO');
@@ -535,9 +535,10 @@ Alpine.data('floorPlan', () => ({
             if (!viewport || !svg) return;
             let previousWidth = 0, previousHeight = 0;
             const measure = () => {
-                const rect = svg.getBoundingClientRect();
+                const rect = viewport.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
                 this.viewportSize = { width: rect.width, height: rect.height };
-                svg.setAttribute('viewBox', `0 0 ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+                svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
                 if (this.camera.autoFitEnabled && (rect.width !== previousWidth || rect.height !== previousHeight)) this.fit(this.camera.zoomMode);
                 previousWidth = rect.width;
                 previousHeight = rect.height;
@@ -690,7 +691,7 @@ Alpine.data('floorPlan', () => ({
                 ...this.geometry,
                 elements: [...(this.geometry.elements || []), ...tableElements],
             });
-        const fitted = fitCamera(bounds, this.viewportSize, { scale: 1, x: 0, y: 0 }, this.camera);
+        const fitted = fitCamera(bounds, this.viewportSize, this.baseTransform, this.camera);
         this.camera = { ...this.camera, ...fitted, autoFitEnabled: true };
     },
     resetCamera() { this.camera.autoFitEnabled = true; this.fit('plan'); },

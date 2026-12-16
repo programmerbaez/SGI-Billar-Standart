@@ -70,7 +70,21 @@ class PlanoEditorTest extends TestCase
                     && $plan['name'] === 'Archivo' && $plan['active'] === false
                     && $plan['mesa_ids'] === []);
         });
-        $this->actingAs($server)->get(route('tablero'))->assertOk()->assertViewHas('planos', fn ($planos) => $planos->isEmpty());
+        $this->actingAs($server)->get(route('tablero'))->assertOk()->assertViewHas('planos', fn ($planos) => $planos->contains(fn ($plan) => $plan['id'] === $active->id && $plan['mesa_ids'] === [$mesa->id]));
+    }
+
+    public function test_operational_floor_includes_unassigned_live_mesas_without_changing_accounts(): void
+    {
+        $server = User::factory()->create(['role' => 'mesero']);
+        $mesa = Mesa::factory()->create(['tipo' => 'consumo', 'modalidad' => null]);
+        $cuenta = Cuenta::factory()->create(['mesa_id' => $mesa->id]);
+        $plan = Plano::create(['name' => 'Principal', 'width' => 800, 'height' => 600, 'version' => 1, 'active' => true]);
+        $this->actingAs($server)->get(route('planos.operativo'))
+            ->assertOk()->assertJsonPath('data.plan.id', $plan->id)->assertJsonPath('data.elements', []);
+        $response = $this->actingAs($server)->get(route('tablero'))->assertOk();
+        $this->assertTrue($response->viewData('planos')->contains(fn ($listedPlan) => $listedPlan['id'] === $plan->id && $listedPlan['mesa_ids'] === []));
+        $this->assertDatabaseHas('mesas', ['id' => $mesa->id]);
+        $this->assertDatabaseHas('cuentas', ['id' => $cuenta->id, 'mesa_id' => $mesa->id]);
     }
 
     public function test_created_zone_can_be_referenced_by_client_key_and_duplicate_mesa_is_rejected(): void
