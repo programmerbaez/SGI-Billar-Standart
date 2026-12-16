@@ -6,8 +6,10 @@ use App\Models\Anulacion;
 use App\Models\Cuenta;
 use App\Models\DetalleCuenta;
 use App\Models\Mesa;
+use App\Models\Plano;
 use App\Models\Producto;
 use App\OperacionCaja;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,11 +23,21 @@ class MesaController extends Controller
             ->withSum('detallesVigentes as total', 'subtotal')
             ->withSum(['detallesVigentes as partidas' => fn ($q) => $q->where('tipo_item', 'partida')], 'cantidad')
             ->withSum('pagos as abonado', 'total')])->orderBy('id')->get();
+        $planos = collect();
+        if (auth()->user()?->role === 'admin') {
+            $planos = Plano::query()->with('elementos:id,plan_id,mesa_id')->orderBy('id')->get()
+                ->map(fn (Plano $plano): array => [
+                    'id' => $plano->id,
+                    'name' => $plano->name,
+                    'active' => $plano->active,
+                    'mesa_ids' => $plano->elementos->pluck('mesa_id')->filter()->values()->all(),
+                ])->values();
+        }
 
-        return view('tablero', compact('mesas'));
+        return view('tablero', compact('mesas', 'planos'));
     }
 
-    public function datos(): \Illuminate\Http\JsonResponse
+    public function datos(): JsonResponse
     {
         $mesas = DB::transaction(function () {
             return Mesa::where('activa', true)->with(['cuentaActiva' => fn ($query) => $query

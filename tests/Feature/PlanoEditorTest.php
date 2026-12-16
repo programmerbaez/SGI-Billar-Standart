@@ -52,6 +52,27 @@ class PlanoEditorTest extends TestCase
         $this->assertSame('Editado', $plan->fresh()->name);
     }
 
+    public function test_tablero_plan_selector_is_admin_only_and_includes_assigned_mesas(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $server = User::factory()->create(['role' => 'mesero']);
+        $mesa = Mesa::factory()->create();
+        $active = Plano::create(['name' => 'Principal', 'width' => 800, 'height' => 600, 'version' => 1, 'active' => true]);
+        $inactive = Plano::create(['name' => 'Archivo', 'width' => 800, 'height' => 600, 'version' => 1, 'active' => false]);
+        ElementoPlano::create(['plan_id' => $active->id, 'mesa_id' => $mesa->id, 'type' => 'mesa', 'label' => $mesa->nombre, 'x' => 5, 'y' => 5, 'width' => 100, 'height' => 80]);
+        ElementoPlano::create(['plan_id' => $inactive->id, 'mesa_id' => null, 'type' => 'mesa', 'label' => 'N/A', 'x' => 5, 'y' => 5, 'width' => 100, 'height' => 80]);
+
+        $this->actingAs($admin)->get(route('tablero'))->assertOk()->assertViewHas('planos', function ($planos) use ($active, $inactive, $mesa): bool {
+            return $planos->contains(fn ($plan) => $plan['id'] === $active->id
+                    && $plan['name'] === 'Principal' && $plan['active'] === true
+                    && $plan['mesa_ids'] === [$mesa->id])
+                && $planos->contains(fn ($plan) => $plan['id'] === $inactive->id
+                    && $plan['name'] === 'Archivo' && $plan['active'] === false
+                    && $plan['mesa_ids'] === []);
+        });
+        $this->actingAs($server)->get(route('tablero'))->assertOk()->assertViewHas('planos', fn ($planos) => $planos->isEmpty());
+    }
+
     public function test_created_zone_can_be_referenced_by_client_key_and_duplicate_mesa_is_rejected(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

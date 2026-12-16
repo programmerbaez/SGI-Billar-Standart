@@ -479,6 +479,8 @@ Alpine.data('floorEditor', () => ({
     },
 }));
 
+import { planDimensions, layoutBounds, basePlanTransform, fitCamera, zoomCameraAtPoint, cameraMatrix, tablePlacement, distributeTables, tablesForPlan } from './floor-geometry.js';
+
 Alpine.data('floorPlan', () => ({
     tables: [],
     selected: null,
@@ -492,21 +494,70 @@ Alpine.data('floorPlan', () => ({
     pointer: null,
     pollController: null,
     pollTimer: null,
+    plans: [],
+    plan: null,
+    selectedPlanId: null,
+    planRequestController: null,
+    planRequestSequence: 0,
+    activePlanId: null,
+    geometry: { zones: [], elements: [], walls: [] },
+    camera: { scale: 1, translateX: 0, translateY: 0, fitScale: 1, autoFitEnabled: true, zoomMode: 'content', minZoom: .01, maxZoom: 6 },
+    viewportSize: { width: 1, height: 1 },
+    resizeObserver: null,
+    resizeFrame: null,
+    scene: null,
+    pointers: new Map(),
+    panStart: null,
+    get sceneTransform() { return cameraMatrix({ scale: 1, x: 0, y: 0 }, this.camera); },
+    get baseTransform() { return basePlanTransform(this.plan, this.viewportSize); },
     get visibleTables() {
         const query = this.query.trim().toLocaleLowerCase('es-CO');
         return this.tables.filter(table => (!this.filter || table.estado === this.filter)
             && (!query || table.name.toLocaleLowerCase('es-CO').includes(query)));
     },
+    get mapTables() { return this.visibleTables.filter(table => !table.unplaced); },
+    get zones() { return this.geometry.zones || []; },
+    get assignedMesaIds() {
+        const selectedPlan = this.plans.find(plan => String(plan.id) === String(this.selectedPlanId));
+        const ids = selectedPlan?.mesa_ids || selectedPlan?.mesas?.map(mesa => mesa.id)
+            || this.plan?.mesa_ids || this.plan?.mesas?.map(mesa => mesa.id) || [];
+        return new Set(ids.map(Number));
+    },
     init() {
+        this.scene = this.$el.querySelector('[data-floor-scene]');
+        try { this.plans = JSON.parse(this.$el.dataset.plans || '[]'); } catch { this.plans = []; }
+        this.plan = this.plans.find(plan => plan.active || plan.is_active) || this.plans[0] || { width: 1200, height: 800 };
+        this.selectedPlanId = this.plan.id ?? null;
+        this.activePlanId = this.plan.id ?? null;
+        this.$nextTick(() => {
+            const viewport = this.$el.querySelector('[data-floor-viewport]');
+            const svg = this.$el.querySelector('[data-floor-svg]');
+            if (!viewport || !svg) return;
+            let previousWidth = 0, previousHeight = 0;
+            const measure = () => {
+                const rect = svg.getBoundingClientRect();
+                this.viewportSize = { width: rect.width, height: rect.height };
+                svg.setAttribute('viewBox', `0 0 ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+                if (this.camera.autoFitEnabled && (rect.width !== previousWidth || rect.height !== previousHeight)) this.fit(this.camera.zoomMode);
+                previousWidth = rect.width;
+                previousHeight = rect.height;
+            };
+            this.resizeObserver = new ResizeObserver(() => {
+                if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+                this.resizeFrame = requestAnimationFrame(() => { this.resizeFrame = null; measure(); });
+            });
+            this.resizeObserver.observe(viewport);
+            measure();
+        });
         try {
-            this.tables = this.distribute(JSON.parse(this.$el.dataset.tables || '[]').map(table => this.normalize(table, false)));
+                this.tables = this.distribute(JSON.parse(this.$el.dataset.tables || '[]').map(table => this.normalize(table, false)));
         } catch {
             this.tables = [];
         }
         try {
             const saved = JSON.parse(sessionStorage.getItem('sgi-floor-state') || 'null');
             if (saved && typeof saved === 'object') {
-                this.mode = ['floor', 'list'].includes(saved.mode) ? saved.mode : 'floor';
+                this.mode = ['floor', 'grid', 'list'].includes(saved.mode) ? saved.mode : 'floor';
                 this.zoom = Number.isFinite(saved.zoom) ? Math.min(2.2, Math.max(.65, saved.zoom)) : 1;
                 this.pan = {
                     x: Number.isFinite(saved.pan?.x) ? saved.pan.x : 0,
@@ -542,21 +593,12 @@ Alpine.data('floorPlan', () => ({
     destroy() {
         window.clearInterval(this.pollTimer);
         this.pollController?.abort();
+        this.planRequestController?.abort();
         this.pollController = null;
+        this.resizeObserver?.disconnect();
+        if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
     },
-    distribute(tables) {
-        const counts = { billar: 0, consumo: 0 };
-        return tables.map(table => {
-            const index = counts[table.tipo] ?? 0;
-            counts[table.tipo] = index + 1;
-            const columns = table.tipo === 'consumo' ? 2 : 3;
-            const column = index % columns;
-            const row = Math.floor(index / columns);
-            const left = table.tipo === 'consumo' ? 72 : 8;
-            const width = table.tipo === 'consumo' ? 24 : 58;
-            return { ...table, x: left + (column + 0.5) * width / columns, y: 20 + row * 22 };
-        });
-    },
+    distribute(tables, occupied = []) { return distributeTables(tables, this.plan, occupied); },
     normalize(table, fromApi = true) {
         const account = table.cuenta ?? table.cuenta_activa;
         const layout = table.layout || {};
@@ -572,8 +614,11 @@ Alpine.data('floorPlan', () => ({
             modalidad: table.modalidad,
             estado: table.estado,
             tarifas: table.tarifas ?? { partida: Number(table.tarifa_partida || 0), hora: Number(table.tarifa_hora || 0) },
-            x: Math.min(94, Math.max(6, x)),
-            y: Math.min(90, Math.max(12, y)),
+            x,
+            y,
+            width: Number(layout.width || table.width || 180),
+            height: Number(layout.height || table.height || 120),
+            rotation: Number(layout.rotation || table.rotation || 0),
             layout,
             cuenta: account ? {
                 id: Number(account.id),
@@ -595,29 +640,136 @@ Alpine.data('floorPlan', () => ({
         };
     },
     select(table) {
+        if (Date.now() < (this.suppressClickUntil || 0)) return;
         this.selected = table;
     },
-    money(value) { return cop(Number(value || 0)); },
-    zoomOut() { this.zoomBy(-0.1); },
-    zoomIn() { this.zoomBy(0.1); },
-    zoomBy(delta) { this.zoom = Math.min(2.2, Math.max(0.65, Number((this.zoom + delta).toFixed(2)))); },
-    fit() { this.zoom = 1; this.pan = { x: 0, y: 0 }; },
-    reset() { this.fit(); this.filter = ''; this.query = ''; this.mode = 'floor'; },
+    setPlan(id) {
+        if (!this.$el.dataset.planUrlBase) return;
+        const selected = this.plans.find(plan => String(plan.id) === String(id));
+        if (!selected) return;
+        this.planRequestController?.abort();
+        const controller = new AbortController();
+        const sequence = ++this.planRequestSequence;
+        this.planRequestController = controller;
+        fetch(`${this.$el.dataset.planUrlBase}/${selected.id}`, { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: controller.signal })
+            .then(response => response.ok && !response.redirected ? response.json() : null).then(result => {
+                if (sequence !== this.planRequestSequence) return;
+                if (!result) {
+                    this.selectedPlanId = this.plan?.id ?? this.activePlanId;
+                    return;
+                }
+                this.plan = result.data?.plan || result.plan || selected;
+                this.selectedPlanId = this.plan.id;
+                this.geometry = result.data || result;
+                this.applyGeometryToTables();
+                this.camera.autoFitEnabled = true;
+                this.fit(this.camera.zoomMode);
+            }).catch(error => {
+                if (error.name !== 'AbortError' && sequence === this.planRequestSequence) {
+                    this.selectedPlanId = this.plan?.id ?? this.activePlanId;
+                    console.warn('No se pudo cargar el plano seleccionado.');
+                }
+            })
+            .finally(() => { if (this.planRequestController === controller) this.planRequestController = null; });
+    },
+    setMode(mode) { if (['floor', 'grid', 'list'].includes(mode)) { this.mode = mode; this.grid = mode === 'grid'; } },
+    fit(mode = 'content') {
+        this.camera.zoomMode = mode;
+        const tableElements = this.tables.filter(table => !table.unplaced).map(table => ({
+            x: table.x - table.width / 2,
+            y: table.y - table.height / 2,
+            width: table.width,
+            height: table.height,
+            rotation: table.rotation,
+            label: table.name,
+        }));
+        const bounds = mode === 'plan'
+            ? { x: 0, y: 0, ...planDimensions(this.plan) }
+            : layoutBounds({
+                plan: this.plan,
+                ...this.geometry,
+                elements: [...(this.geometry.elements || []), ...tableElements],
+            });
+        const fitted = fitCamera(bounds, this.viewportSize, { scale: 1, x: 0, y: 0 }, this.camera);
+        this.camera = { ...this.camera, ...fitted, autoFitEnabled: true };
+    },
+    resetCamera() { this.camera.autoFitEnabled = true; this.fit('plan'); },
+    zoomAtPointer(event, delta) {
+        event.preventDefault?.();
+        const rect = this.$el.querySelector('[data-floor-svg]')?.getBoundingClientRect();
+        if (!rect) return;
+        this.camera = { ...this.camera, ...zoomCameraAtPoint(this.camera, this.camera.scale * Math.exp(Number(delta) * 1.2), { x: event.clientX - rect.left, y: event.clientY - rect.top }, this.camera), autoFitEnabled: false };
+    },
+    zoomBy(delta) {
+        const svg = this.$el.querySelector('[data-floor-svg]');
+        if (!svg) return;
+        const rect = svg.getBoundingClientRect();
+        this.zoomAtPointer({ clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }, Number(delta));
+    },
+    toggleGrid() { this.grid = !this.grid; },
     startPan(event) {
-        if (event.target.closest('.floor-table')) return;
-        this.dragging = true;
-        this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        if (event.target.closest('.floor-table-svg')) return;
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        this.panStart = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
     },
     movePan(event) {
-        if (!this.dragging || !this.pointer || this.pointer.id !== event.pointerId) return;
-        this.pan.x += event.clientX - this.pointer.x;
-        this.pan.y += event.clientY - this.pointer.y;
-        this.pointer.x = event.clientX;
-        this.pointer.y = event.clientY;
+        const prior = this.pointers.get(event.pointerId);
+        if (!prior) return;
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (this.pointers.size > 1) return;
+        if (this.panStart?.id !== event.pointerId) return;
+        const dx = event.clientX - this.panStart.x, dy = event.clientY - this.panStart.y;
+        if (Math.hypot(dx, dy) > 4) { this.panStart.moved = true; this.camera.autoFitEnabled = false; }
+        if (this.panStart.moved) {
+            this.camera.translateX += dx; this.camera.translateY += dy;
+            this.panStart.x = event.clientX; this.panStart.y = event.clientY;
+        }
     },
-    endPan() { this.dragging = false; this.pointer = null; },
-    panBy(dx, dy) { this.pan.x += dx; this.pan.y += dy; },
+    endPan(event) {
+        if (event?.pointerId != null) this.pointers.delete(event.pointerId);
+        if (this.panStart?.moved) this.suppressClickUntil = Date.now() + 350;
+        this.panStart = null; this.pointers.clear();
+        if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    },
+    startPinch(event) {
+        if (event.touches.length === 2) this.pinch = { distance: Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY) };
+    },
+    movePinch(event) {
+        if (event.touches.length !== 2 || !this.pinch?.distance) return;
+        const [a, b] = event.touches;
+        const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        const rect = this.$el.querySelector('[data-floor-svg]').getBoundingClientRect();
+        this.camera = { ...this.camera, ...zoomCameraAtPoint(this.camera, this.camera.scale * distance / this.pinch.distance, { x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top }, this.camera), autoFitEnabled: false };
+        this.pinch.distance = distance;
+    },
+    endPinch() { this.pinch = null; },
+    keydown(event) {
+        if (event.target.closest('input,select,textarea,button,a,[role="button"],[contenteditable="true"],[tabindex]:not([tabindex="-1"])')) return;
+        if (event.key === '+' || event.key === '=') this.zoomBy(.1);
+        else if (event.key === '-') this.zoomBy(-.1);
+        else if (event.key === '0') this.resetCamera();
+        else if (event.key.startsWith('Arrow')) { event.preventDefault(); this.camera.autoFitEnabled = false; this.camera.translateX += event.key === 'ArrowLeft' ? 24 : event.key === 'ArrowRight' ? -24 : 0; this.camera.translateY += event.key === 'ArrowUp' ? 24 : event.key === 'ArrowDown' ? -24 : 0; }
+    },
+    money(value) { return cop(Number(value || 0)); },
+    applyGeometryToTables() {
+        const previousLayout = JSON.stringify(this.tables.map(({ id, x, y, width, height, rotation, unplaced }) => [id, x, y, width, height, rotation, unplaced]));
+        const elements = new Map((this.geometry.elements || []).filter(element => element.mesa_id).map(element => [Number(element.mesa_id), element]));
+        const available = tablesForPlan(this.tables, this.selectedPlanId, this.activePlanId, this.assignedMesaIds);
+        const placed = available.map(table => {
+            const element = elements.get(table.id);
+            if (!element) return table;
+            const placement = tablePlacement(element);
+            return { ...table, ...placement, layout: element };
+        });
+        const placedTables = placed.filter(table => elements.has(table.id));
+        const placedIds = new Set(placedTables.map(table => table.id));
+        const fallbacks = new Map(this.distribute(placed.filter(table => !placedIds.has(table.id)), placedTables).map(table => [table.id, table]));
+        this.tables = placed.map(table => placedIds.has(table.id) ? table : fallbacks.get(table.id));
+        if (this.selected) this.selected = this.tables.find(table => table.id === this.selected.id) || null;
+        const nextLayout = JSON.stringify(this.tables.map(({ id, x, y, width, height, rotation, unplaced }) => [id, x, y, width, height, rotation, unplaced]));
+        if (previousLayout !== nextLayout && this.camera.autoFitEnabled && this.camera.zoomMode === 'content') this.fit('content');
+    },
     async refresh() {
         if (this.pollController) return;
         const controller = new AbortController();
@@ -642,23 +794,25 @@ Alpine.data('floorPlan', () => ({
             let operational = { data: { plan: null, elements: [] } };
             if (planResponse.ok && !planResponse.redirected) operational = await planResponse.json();
             const plan = operational.data?.plan;
-            const geometry = new Map((operational.data?.elements || []).filter(element => element.mesa_id).map(element => [Number(element.mesa_id), element]));
+            const nextGeometry = operational.data || { plan: null, elements: [] };
+            const activePlan = plan;
+            this.activePlanId = activePlan?.id ?? this.activePlanId;
+            if (!this.selectedPlanId || String(this.selectedPlanId) === String(this.activePlanId)) {
+                const changedGeometry = JSON.stringify(this.geometry) !== JSON.stringify(nextGeometry);
+                if (plan) {
+                    this.plan = plan;
+                    this.selectedPlanId = plan.id;
+                    if (changedGeometry) {
+                        this.geometry = nextGeometry;
+                        if (this.camera.autoFitEnabled) this.fit(this.camera.zoomMode);
+                    }
+                }
+            }
             const normalized = liveTables.map(table => this.normalize(table));
-            const merged = normalized.map(table => {
-                const layout = geometry.get(table.id);
-                return layout && plan ? {
-                    ...table,
-                    layout,
-                    x: Math.min(94, Math.max(6, Number(layout.x) / Number(plan.width || 800) * 100)),
-                    y: Math.min(90, Math.max(12, Number(layout.y) / Number(plan.height || 520) * 100)),
-                } : table;
-            });
-            const placedIds = new Set(merged.filter(table => geometry.has(table.id)).map(table => table.id));
-            const fallbackById = new Map(this.distribute(merged.filter(table => !placedIds.has(table.id))).map(table => [table.id, table]));
-            const next = merged.map(table => placedIds.has(table.id) ? table : fallbackById.get(table.id));
             const previous = this.selected?.id;
-            this.tables = next;
-            this.selected = next.find(table => table.id === previous) || null;
+            this.tables = normalized;
+            this.applyGeometryToTables();
+            this.selected = this.tables.find(table => table.id === previous) || null;
         } catch (error) {
             if (error.name !== 'AbortError') console.warn('No se pudo actualizar el plano de mesas.');
         } finally {

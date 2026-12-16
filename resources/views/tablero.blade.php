@@ -21,17 +21,21 @@
                     'details' => $cuenta->detallesVigentes->map(fn ($detalle) => ['id' => $detalle->id, 'description' => $detalle->descripcion, 'quantity' => $detalle->cantidad, 'total' => $detalle->subtotal])->values(),
                     'payments' => [],
                 ] : null,
-                'x' => 10 + (($index % 4) * 22),
-                'y' => 15 + (intdiv($index, 4) * 28),
+                'x' => 80 + (($index % 4) * 180),
+                'y' => 80 + (intdiv($index, 4) * 140),
             ];
         });
+        $isAdmin = auth()->user()?->role === 'admin';
     @endphp
-    <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}">
+    <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}" data-plans='@json($isAdmin ? $planos : [])' data-plan-url-base="{{ $isAdmin ? url('/admin/planos') : '' }}">
         <header class="page-head">
             <div><p class="eyebrow">Sala · En vivo</p><h1>Plano de mesas</h1></div>
             <div class="floor-live"><span></span> Sala abierta <span class="date">{{ now()->translatedFormat('j \\d\\e F, Y') }}</span></div>
         </header>
         <div class="floor-toolbar">
+            @if($isAdmin)
+                <label class="floor-plan-select"><span class="sr-only">Seleccionar plano</span><select aria-label="Seleccionar plano" x-model="selectedPlanId" @change="setPlan($event.target.value)"><template x-for="plan in plans" :key="plan.id"><option :value="plan.id" x-text="plan.name"></option></template></select></label>
+            @endif
             <label class="floor-search"><span class="sr-only">Buscar mesa</span><x-icon name="buscar"/><input type="search" placeholder="Buscar mesa…" x-model="query"></label>
             <div class="floor-filters" role="group" aria-label="Filtrar mesas">
                 <button :aria-pressed="filter === ''" @click="filter = ''">Todas</button>
@@ -40,42 +44,59 @@
                 <button :aria-pressed="filter === 'por_cobrar'" @click="filter = filter === 'por_cobrar' ? '' : 'por_cobrar'"><i class="filter-dot due"></i>Por cobrar</button>
             </div>
             <div class="floor-modes" role="group" aria-label="Vista">
-                <button :aria-pressed="mode === 'floor'" @click="mode = 'floor'">Plano</button>
-                <button :aria-pressed="mode === 'grid'" @click="mode = 'grid'">Cuadrícula</button>
-                <button :aria-pressed="mode === 'list'" @click="mode = 'list'">Lista</button>
+                <button :aria-pressed="mode === 'floor'" @click="setMode('floor')">Plano</button>
+                <button :aria-pressed="mode === 'grid'" @click="setMode('grid')">Cuadrícula</button>
+                <button :aria-pressed="mode === 'list'" @click="setMode('list')">Lista</button>
             </div>
         </div>
         <div class="floor-layout">
             <section class="floor-viewport panel" aria-label="Plano de la sala" x-show="mode === 'floor'">
-                <div class="floor-canvas" :class="{ 'show-grid': grid }" @wheel.prevent="zoomBy($event.deltaY < 0 ? 0.1 : -0.1)" @pointerdown="startPan($event)" @pointermove="movePan($event)" @pointerup="endPan()" @pointerleave="endPan()" tabindex="0" aria-label="Plano. Arrastra para mover y usa las flechas del teclado.">
-                    <svg class="floor-room" viewBox="0 0 800 520" role="img" aria-label="Plano esquemático de las mesas" preserveAspectRatio="none">
-                        <rect x="8" y="8" width="784" height="504" rx="16" fill="none" stroke="#ffffff35" stroke-width="2"/>
-                        <rect x="24" y="38" width="520" height="450" rx="12" fill="#ffffff08" stroke="#ffffff35" stroke-dasharray="6 7"/>
-                        <rect x="560" y="38" width="216" height="450" rx="12" fill="#ffffff08" stroke="#ffffff35" stroke-dasharray="6 7"/>
-                        <text x="38" y="65" fill="#ffffff8a" font-size="12" letter-spacing="2">ZONA DE JUEGO</text>
-                        <text x="574" y="65" fill="#ffffff8a" font-size="12" letter-spacing="2">ZONA SOCIAL</text>
+                <div class="floor-canvas" data-floor-viewport :class="{ 'show-grid': grid }" @wheel="zoomAtPointer($event, $event.deltaY < 0 ? 0.1 : -0.1)" @pointerdown="startPan($event)" @pointermove="movePan($event)" @pointerup="endPan()" @pointerleave="endPan()" @pointercancel="endPan()" @touchstart.passive="startPinch($event)" @touchmove.prevent="movePinch($event)" @touchend="endPinch()" @keydown="keydown($event)" tabindex="0" aria-label="Plano. Arrastra para mover; usa + y − para acercar, flechas para desplazar y 0 para restablecer.">
+                    <svg class="floor-room" data-floor-svg role="img" aria-label="Plano interactivo de la sala" preserveAspectRatio="xMidYMid meet">
+                        <g data-floor-scene>
+                            <rect data-floor-background x="0" y="0" :width="Math.max(1, Number(plan?.width) || 1200)" :height="Math.max(1, Number(plan?.height) || 800)" rx="18"/>
+                            <rect class="floor-boundary" x="12" y="12" :width="Math.max(1, (Number(plan?.width) || 1200) - 24)" :height="Math.max(1, (Number(plan?.height) || 800) - 24)" rx="16"/>
+                            <template x-for="(zone, index) in zones || []" :key="zone.id ?? zone.client_key ?? index">
+                                <g class="floor-zone-svg" :transform="`translate(${zone.x} ${zone.y}) rotate(${zone.rotation || 0} ${zone.width / 2} ${zone.height / 2})`">
+                                    <rect :width="zone.width" :height="zone.height" rx="14"/>
+                                    <text :x="12" y="24" x-text="zone.name"></text>
+                                </g>
+                            </template>
+                            <template x-for="table in mapTables" :key="table.id">
+                                <g class="floor-table-svg" role="button" tabindex="0" :class="[table.estado, { selected: selected?.id === table.id }]" :transform="`translate(${table.x ?? table.layout?.x ?? 100} ${table.y ?? table.layout?.y ?? 100}) rotate(${table.rotation || 0})`" @click="select(table)" @keydown.enter.prevent="select(table)" @keydown.space.prevent="select(table)" :aria-label="`${table.name}, ${table.estado}`" :aria-pressed="selected?.id === table.id">
+                                    <rect class="table-surface" :x="-(Number(table.width) || 180) / 2" :y="-(Number(table.height) || 120) / 2" :width="Number(table.width) || 180" :height="Number(table.height) || 120" :rx="Math.max(4, Math.min(Number(table.width) || 180, Number(table.height) || 120) * 0.055)"/>
+                                    <rect class="table-felt" :x="-(Number(table.width) || 180) * 0.42" :y="-(Number(table.height) || 120) * 0.38" :width="(Number(table.width) || 180) * 0.84" :height="(Number(table.height) || 120) * 0.76" :rx="Math.max(2, Math.min(Number(table.width) || 180, Number(table.height) || 120) * 0.025)"/>
+                                    <template x-if="!String(table.modalidad || '').toLowerCase().match(/tres|carambola/) && table.tipo !== 'consumo'">
+                                        <g class="table-pockets">
+                                            <circle :cx="-(Number(table.width) || 180) * 0.42" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
+                                            <circle cx="0" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
+                                            <circle :cx="(Number(table.width) || 180) * 0.42" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
+                                            <circle :cx="-(Number(table.width) || 180) * 0.42" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
+                                            <circle cx="0" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
+                                            <circle :cx="(Number(table.width) || 180) * 0.42" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
+                                        </g>
+                                    </template>
+                                    <circle class="table-state-mark" :cx="(Number(table.width) || 180) * 0.45" :cy="-(Number(table.height) || 120) * 0.45" r="8"/>
+                                    <text class="table-label" x="0" y="0" text-anchor="middle" dominant-baseline="central" :textLength="(Number(table.width) || 180) * 0.68" lengthAdjust="spacingAndGlyphs" x-text="table.name"></text>
+                                    <text class="table-state-label" x="0" :y="(Number(table.height) || 120) * 0.19" text-anchor="middle" x-text="table.estado === 'libre' ? 'Disponible' : table.estado === 'por_cobrar' ? 'Por cobrar' : table.estado === 'inactiva' ? 'Inactiva' : 'En juego'"></text>
+                                    <text class="table-balance-label" x="0" :y="(Number(table.height) || 120) * 0.31" text-anchor="middle" x-show="table.cuenta" x-text="money(table.cuenta?.balance)"></text>
+                                </g>
+                            </template>
+                        </g>
                     </svg>
-                    <div class="floor-room" :style="`transform: translate(${pan.x}px, ${pan.y}px) scale(${zoom})`" @keydown.arrow-up.prevent="panBy(0, 24)" @keydown.arrow-down.prevent="panBy(0, -24)" @keydown.arrow-left.prevent="panBy(24, 0)" @keydown.arrow-right.prevent="panBy(-24, 0)" tabindex="0" aria-label="Plano interactivo; usa las flechas para moverlo">
-                        <template x-for="table in visibleTables" :key="table.id">
-                            <button class="floor-table" :class="[table.estado, table.tipo, { selected: selected?.id === table.id }]" :style="`left:${table.x}%;top:${table.y}%`"
-                                @click="select(table)" :aria-pressed="selected?.id === table.id" :aria-label="`${table.name}, ${table.estado}`">
-                            <span class="table-art" :class="table.modalidad?.toLowerCase().includes('tres') || table.modalidad?.toLowerCase().includes('carambola') ? 'three-cushion' : table.tipo">
-                                    <i class="pocket p1"></i><i class="pocket p2"></i><i class="pocket p3"></i><i class="pocket p4"></i>
-                                    <i class="pocket p5"></i><i class="pocket p6"></i><i class="cushion-line"></i>
-                                </span>
-                                <span class="table-name" x-text="table.name"></span>
-                                <small x-text="table.estado === 'libre' ? 'Disponible' : table.estado === 'por_cobrar' ? 'Por cobrar' : 'En juego'"></small>
-                            </button>
-                        </template>
-                    </div>
+                </div>
+                <div class="floor-unplaced-notice" x-cloak x-show="mode === 'floor' && visibleTables.some(table => table.unplaced)" role="status">
+                    <span><strong x-text="visibleTables.filter(table => table.unplaced).length"></strong> mesas no caben en el plano actual.</span>
+                    <button type="button" class="button secondary" @click="setMode('list')">Ver lista</button>
                 </div>
                 <div class="floor-controls" aria-label="Controles del plano">
-                    <button aria-label="Alejar" @click="zoomOut()">−</button><span x-text="`${Math.round(zoom * 100)}%`"></span>
-                    <button aria-label="Acercar" @click="zoomIn()">+</button><button @click="fit()">Ajustar</button>
-                    <button @click="reset()">Restablecer</button><button :aria-pressed="grid" @click="grid = !grid">Cuadrícula</button>
+                    <button type="button" aria-label="Alejar" @click="zoomBy(-0.1)">−</button><span x-text="`${Math.round((camera?.scale || 1) * 100)}%`"></span>
+                    <button type="button" aria-label="Acercar" @click="zoomBy(0.1)">+</button><button type="button" @click="fit('content')">Ajustar</button>
+                    <button type="button" @click="fit('plan')">Centrar plano</button><button type="button" @click="resetCamera()">Restablecer</button><button type="button" :aria-pressed="grid" @click="toggleGrid()">Cuadrícula</button>
+                    @if($isAdmin)<a class="floor-editor-link" href="{{ route('planos.editor') }}">Editar plano</a>@endif
                 </div>
             </section>
-            <aside class="floor-detail panel" aria-live="polite">
+            <aside class="floor-detail panel" :class="{ 'is-open': !!selected }" x-show="selected" x-cloak aria-live="polite">
                 <template x-if="selected">
                     <div class="detail-content">
                         <div class="detail-heading"><div><p class="eyebrow" x-text="selected.tipo === 'consumo' ? 'Zona social' : selected.modalidad || 'Mesa de billar'"></p><h2 x-text="selected.name"></h2></div><button class="icon-button" aria-label="Cerrar detalle" @click="selected = null">×</button></div>
@@ -90,12 +111,11 @@
                         </div>
                     </div>
                 </template>
-                <div class="detail-empty" x-show="!selected"><span class="detail-mark">↖</span><strong>Elige una mesa</strong><p>Selecciona cualquier mesa del plano para consultar su estado y cuenta.</p></div>
             </aside>
         </div>
         <section class="floor-table-list panel" :class="{ 'is-grid': mode === 'grid' }" x-show="mode !== 'floor'" aria-label="Mesas">
             <template x-for="table in visibleTables" :key="table.id">
-                <button class="list-row" @click="select(table)"><span class="list-status" :class="table.estado"></span><strong x-text="table.name"></strong><span x-text="table.modalidad || (table.tipo === 'consumo' ? 'Zona social' : 'Billar')"></span><span x-text="table.estado"></span><span x-text="table.cuenta ? money(table.cuenta.balance) : money(table.tarifas?.partida)"></span></button>
+                <button class="list-row" @click="select(table)" :aria-label="`${table.name}, ${table.estado}${table.unplaced ? ', sin ubicación en el plano' : ''}`"><span class="list-status" :class="table.estado"></span><strong class="list-name"><span x-text="table.name"></span><small class="unplaced-label" x-show="table.unplaced">Sin ubicación</small></strong><span x-text="table.modalidad || (table.tipo === 'consumo' ? 'Zona social' : 'Billar')"></span><span x-text="table.estado"></span><span x-text="table.cuenta ? money(table.cuenta.balance) : money(table.tarifas?.partida)"></span></button>
             </template>
             <p class="empty" x-show="visibleTables.length === 0">No hay mesas para esta búsqueda.</p>
         </section>
