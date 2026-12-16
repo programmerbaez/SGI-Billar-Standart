@@ -20,7 +20,8 @@
         <section class="portada-hero">
             <img src="{{ asset('imagenes/billar-bar.jpg') }}" alt="" fetchpriority="high">
             <div class="portada-intro">
-                <h1>Billar y bar</h1>
+                <div class="eyebrow">Pool <i></i> Tres bandas <i></i> Zona social</div>
+                <h1>Billar <em>y bar</em></h1>
                 <p>Juega una partida de pool o tres bandas y comparte algo de tomar con tus amigos.</p>
                 <a class="button primary" href="#espacios">Conoce los espacios <x-icon name="flecha"/></a>
             </div>
@@ -29,12 +30,12 @@
             <h2 id="titulo-espacios">Nuestros espacios</h2>
             <div class="grid gap-4 sm:grid-cols-2">
                 <article class="panel section">
-                    <span class="table-icon"><x-icon name="billar"/></span>
+                    <x-icon name="triangulo"/>
                     <h3>Zona de billar</h3>
                     <p class="muted">Mesas de pool y tres bandas para jugar por partida o por tiempo.</p>
                 </article>
                 <article class="panel section">
-                    <span class="table-icon"><x-icon name="consumo"/></span>
+                    <x-icon name="copa"/>
                     <h3>Bar y zona social</h3>
                     <p class="muted">Mesas para compartir, con cervezas, licores, bebidas sin alcohol y pasabocas.</p>
                 </article>

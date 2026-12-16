@@ -1,5 +1,32 @@
 import Alpine from 'alpinejs';
 
+const applyTheme = mode => {
+    const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+};
+
+const themeMode = localStorage.getItem('sgi-theme') || 'auto';
+applyTheme(themeMode);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if ((localStorage.getItem('sgi-theme') || 'auto') === 'auto') applyTheme('auto');
+});
+document.addEventListener('DOMContentLoaded', () => {
+    const selector = document.querySelector('#theme-mode');
+    if (selector) {
+        selector.value = localStorage.getItem('sgi-theme') || 'auto';
+        selector.addEventListener('change', () => {
+            localStorage.setItem('sgi-theme', selector.value);
+            applyTheme(selector.value);
+        });
+    }
+    const clock = document.querySelector('[data-local-time]');
+    const updateClock = () => {
+        if (clock) clock.textContent = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date());
+    };
+    updateClock();
+    setInterval(updateClock, 30000);
+});
+
 const cop = amount => '$ ' + String(Number(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' COP';
 
 Alpine.data('reloj', (inicio, tarifa) => ({

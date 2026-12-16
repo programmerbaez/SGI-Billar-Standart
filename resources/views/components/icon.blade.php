@@ -1,6 +1,9 @@
 @props(['name'])
 @php($paths = [
-    'marca' => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 10.2c-1.9 0-1.9 1.8 0 1.8s1.9 1.8 0 1.8-1.9-1.8 0-1.8 1.9-1.8 0-1.8Z"/>',
+    'marca' => '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><g transform="rotate(-18 12 12)"><circle cx="12" cy="12" r="7.7" fill="#08241c" stroke="none"/><circle cx="12" cy="9.8" r="2"/><ellipse cx="12" cy="14.1" rx="2.5" ry="2.3"/></g>',
+    'calendario' => '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h.2m4.8 0h.2m4.8 0h.2M7 17h.2m4.8 0h.2"/>',
+    'triangulo' => '<path d="M10 3.7a2.3 2.3 0 0 1 4 0L22 18a2 2 0 0 1-1.8 3H3.8A2 2 0 0 1 2 18Z"/><circle cx="12" cy="8.5" r="1.7"/><circle cx="9.7" cy="12.6" r="1.7"/><circle cx="14.3" cy="12.6" r="1.7"/><circle cx="7.4" cy="16.7" r="1.7"/><circle cx="12" cy="16.7" r="1.7"/><circle cx="16.6" cy="16.7" r="1.7"/>',
+    'copa' => '<path d="M2 6h20L12 16ZM12 16v6m-5 0h10M6 10h12M8 2l6 8"/><path d="M15 6a4 4 0 1 1 4 4"/>',
     'mesas' => '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     'finanzas' => '<path d="M4 3v15a2 2 0 0 0 2 2h15M8 15v-3m5 3V8m5 7V5"/>',
     'inventario' => '<path d="M4 8h16v12H4zM3 4h18v4H3zm7 8h4"/>',

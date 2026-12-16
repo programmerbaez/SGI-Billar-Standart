@@ -1,25 +1,44 @@
 @props(['titulo' => 'SGI Billar'])
 <!DOCTYPE html>
 <html lang="es">
-<head>
+    <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script>
+        (() => {
+            const mode = localStorage.getItem('sgi-theme') || 'auto';
+            const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        })();
+    </script>
     <title>{{ $titulo }} · SGI Billar</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
 @auth
-<div class="shell">
+<div class="shell" x-data="{ collapsed: localStorage.getItem('sgi-sidebar') === 'collapsed' }" :class="{ 'is-collapsed': collapsed }" x-cloak>
     <aside class="sidebar">
-        <a class="brand" href="{{ route('tablero') }}"><span class="brand-icon"><x-icon name="marca"/></span><span>SGI <b>Billar</b><small>Billar & bar</small></span></a>
+        <div class="flex items-center justify-between gap-2">
+            <a class="brand" href="{{ route('tablero') }}"><span class="brand-icon"><x-icon name="marca"/></span><span>SGI <b>Billar</b><small>Billar & bar</small></span></a>
+            <button class="sidebar-toggle" type="button" aria-label="Contraer menú" :aria-expanded="(!collapsed).toString()" @click="collapsed = !collapsed; localStorage.setItem('sgi-sidebar', collapsed ? 'collapsed' : 'expanded')"><x-icon name="mesas"/></button>
+        </div>
         <nav aria-label="Menú principal" class="nav">
-            <a @class(['nav-link','selected' => request()->routeIs('tablero','cuentas.*')]) href="{{ route('tablero') }}"><x-icon name="mesas"/> Mesas</a>
+            <span class="nav-group">OPERACIÓN</span>
+            <a class="nav-link" title="Mesas" aria-current="{{ request()->routeIs('tablero','cuentas.*') ? 'page' : 'false' }}" href="{{ route('tablero') }}"><x-icon name="mesas"/> <span>Mesas</span></a>
             @if(auth()->user()->role === 'admin')
-                @foreach(['finanzas' => 'Finanzas', 'inventario' => 'Inventario', 'caja' => 'Caja', 'gestion' => 'Gestión'] as $ruta => $texto)
-                    <a @class(['nav-link','selected' => request()->routeIs($ruta)]) href="{{ route($ruta) }}"><x-icon :name="$ruta"/> {{ $texto }}</a>
+                <span class="nav-group">ADMINISTRACIÓN</span>
+                @foreach(['caja' => 'Caja y turnos', 'finanzas' => 'Finanzas', 'inventario' => 'Inventario', 'gestion' => 'Gestión'] as $ruta => $texto)
+                    <a class="nav-link" title="{{ $texto }}" aria-current="{{ request()->routeIs($ruta) ? 'page' : 'false' }}" href="{{ route($ruta) }}"><x-icon :name="$ruta"/> <span>{{ $texto }}</span></a>
                 @endforeach
             @endif
         </nav>
+        <div class="topbar">
+            <strong>{{ $titulo }}</strong>
+            <span class="muted local-time" data-local-time></span>
+            <select id="theme-mode" class="theme-select" aria-label="Tema de apariencia">
+                <option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option>
+            </select>
+        </div>
         <div class="profile">
             <span class="avatar">{{ mb_substr(auth()->user()->name, 0, 1) }}</span>
             <span class="min-w-0"><b>{{ auth()->user()->name }}</b><small>{{ auth()->user()->role === 'admin' ? 'Administrador' : 'Mesero' }}</small></span>
