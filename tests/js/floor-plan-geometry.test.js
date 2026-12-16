@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planDimensions, layoutBounds, basePlanTransform, fitContentCamera, fitCamera, zoomCameraAtPoint, tablePlacement, distributeTables, tablesForPlan } from '../../resources/js/floor-geometry.js';
+import { planDimensions, layoutBounds, tablePlacement, distributeTables, tablesForPlan, automaticPlanDimensions } from '../../resources/js/floor-geometry.js';
 
 test('empty and invalid plans fall back to safe full-plan dimensions', () => {
     assert.deepEqual(planDimensions({ width: 0, height: -2 }), { width: 800, height: 520 });
@@ -15,58 +15,6 @@ test('layout bounds rotate center-origin labels with their element', () => {
     assert.equal(bounds.height, 30);
 });
 
-test('fit contains and centers bounds; pointer zoom preserves anchor', () => {
-    const base = basePlanTransform({ width: 100, height: 100 }, { width: 200, height: 100 });
-    const camera = fitCamera({ x: 10, y: 20, width: 50, height: 25 }, { width: 200, height: 100 }, base);
-    assert.equal(camera.translateX + (base.x + 35 * base.scale) * camera.scale, 100);
-    assert.equal(camera.translateY + (base.y + 32.5 * base.scale) * camera.scale, 50);
-    const zoomed = zoomCameraAtPoint(camera, camera.scale * 2, { x: 75, y: 40 });
-    assert.equal((75 - camera.translateX) / camera.scale, (75 - zoomed.translateX) / zoomed.scale);
-    assert.equal((40 - camera.translateY) / camera.scale, (40 - zoomed.translateY) / zoomed.scale);
-});
-
-test('fit can contain plans at the maximum persisted dimensions', () => {
-    const dimensions = { x: 0, y: 0, width: 10000, height: 10000 };
-    const viewport = { width: 400, height: 300 };
-    const camera = fitCamera(dimensions, viewport, { scale: 1, x: 0, y: 0 });
-
-    assert.ok(camera.scale < 0.12);
-    assert.ok(dimensions.width * camera.scale <= viewport.width - 64);
-    assert.ok(dimensions.height * camera.scale <= viewport.height - 64);
-});
-
-test('content fit handles negative and rotated bounds across operational viewport sizes', () => {
-    const counts = [1, 4, 8, 16, 24, 50, 100];
-    const viewports = [
-        { width: 360, height: 800 }, { width: 768, height: 1024 }, { width: 1024, height: 768 },
-        { width: 1280, height: 800 }, { width: 1366, height: 768 }, { width: 1440, height: 900 },
-        { width: 1920, height: 1080 },
-    ];
-
-    for (const count of counts) {
-        const tables = Array.from({ length: count }, (_, index) => ({
-            x: (index % 10) * 210 - 80,
-            y: Math.floor(index / 10) * 150 + 140,
-            width: index % 2 ? 240 : 180,
-            height: index % 2 ? 110 : 120,
-            rotation: index % 3 ? 0 : 45,
-            label: `Table ${index + 1}`,
-        }));
-        const bounds = layoutBounds({ plan: { width: 2400, height: 1800 }, elements: tables });
-
-        for (const viewport of viewports) {
-            const camera = fitContentCamera(bounds, viewport, { paddingLeft: 20, paddingRight: 35, paddingTop: 16, paddingBottom: 24 });
-            const left = bounds.x * camera.scale + camera.translateX;
-            const top = bounds.y * camera.scale + camera.translateY;
-            const right = (bounds.x + bounds.width) * camera.scale + camera.translateX;
-            const bottom = (bounds.y + bounds.height) * camera.scale + camera.translateY;
-
-            assert.ok(left >= 19.99 && top >= 15.99);
-            assert.ok(right <= viewport.width - 34.99 && bottom <= viewport.height - 23.99);
-        }
-    }
-});
-
 test('element top-left is converted to a rendered table center while preserving dimensions and rotation', () => {
     assert.deepEqual(tablePlacement({ x: 25, y: 40, width: 200, height: 100, rotation: 30 }), {
         x: 125, y: 90, width: 200, height: 100, rotation: 30,
@@ -78,6 +26,7 @@ test('fallback distribution places many tables at unique bounded positions deter
     const plan = { width: 1200, height: 800 };
     const first = distributeTables(tables, plan);
     const second = distributeTables(tables, plan);
+    const bounds = automaticPlanDimensions(tables, plan);
 
     assert.equal(first.length, tables.length);
     assert.deepEqual(first, second);
@@ -85,8 +34,19 @@ test('fallback distribution places many tables at unique bounded positions deter
     for (const table of first) {
         assert.ok(table.x - table.width / 2 >= 0);
         assert.ok(table.y - table.height / 2 >= 0);
-        assert.ok(table.x + table.width / 2 <= plan.width);
-        assert.ok(table.y + table.height / 2 <= plan.height);
+        assert.ok(table.x + table.width / 2 <= bounds.width);
+        assert.ok(table.y + table.height / 2 <= bounds.height);
+    }
+});
+
+test('automatic logical bounds expand with table quantity and distributions remain fitted', () => {
+    for (const count of [1, 4, 8, 16, 32, 50, 100]) {
+        const tables = Array.from({ length: count }, (_, id) => ({ id, width: 180, height: 120 }));
+        const plan = { width: 800, height: 520 };
+        const dimensions = automaticPlanDimensions(tables, plan);
+        const placements = distributeTables(tables, plan);
+        assert.equal(placements.filter(table => !table.unplaced).length, count);
+        if (count >= 32) assert.ok(dimensions.width > 800 || dimensions.height > 520);
     }
 });
 
@@ -109,6 +69,7 @@ test('rotated fallback tables remain in plan and do not overlap each other', () 
         id, width: 1000, height: 500, rotation: id % 2 === 0 ? 45 : 135,
     }));
     const placed = distributeTables(tables, plan);
+    const dimensions = automaticPlanDimensions(tables, plan);
     const drawable = placed.filter(table => !table.unplaced);
     assert.equal(drawable.length, tables.length);
 
@@ -126,7 +87,7 @@ test('rotated fallback tables remain in plan and do not overlap each other', () 
     const rectangles = drawable.map(bounds);
     for (const rect of rectangles) {
         assert.ok(rect.left >= -1e-8 && rect.top >= -1e-8);
-        assert.ok(rect.right <= plan.width + 1e-8 && rect.bottom <= plan.height + 1e-8);
+        assert.ok(rect.right <= dimensions.width + 1e-8 && rect.bottom <= dimensions.height + 1e-8);
     }
     for (let first = 0; first < rectangles.length; first++) {
         for (let second = first + 1; second < rectangles.length; second++) {

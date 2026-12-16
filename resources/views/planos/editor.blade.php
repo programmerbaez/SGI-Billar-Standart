@@ -24,8 +24,6 @@
             <button type="button" class="button-secondary" @click="activatePlan()" :disabled="plan.active || pending || saving">Activar este plano</button>
             <div class="plan-tool-group">
                 <button type="button" @click="undo()" :disabled="!canUndo" aria-label="Deshacer">↶</button><button type="button" @click="redo()" :disabled="!canRedo" aria-label="Rehacer">↷</button>
-                <button type="button" @click="zoomBy(-0.1)" aria-label="Alejar">−</button><button type="button" @click="zoomBy(0.1)" aria-label="Acercar">+</button>
-                <button type="button" @click="center()" aria-label="Centrar plano">Centrar</button><button type="button" @click="fit()" aria-label="Ajustar plano">Ajustar</button>
             </div>
             <label class="plan-toggle"><input type="checkbox" x-model="grid"> Cuadrícula</label><label class="plan-toggle"><input type="checkbox" x-model="guides"> Guías</label>
         </div>
@@ -38,14 +36,14 @@
             <section class="plan-editor-canvas-wrap" aria-label="Lienzo editable">
                 <div class="plan-editor-canvas" :class="{'has-grid': grid, 'preview-mode': previewing}" @dragover.prevent @drop="dropElement($event)" @pointerdown="canvasPointerDown($event)" @pointermove="canvasPointerMove($event)" @pointerup="canvasPointerUp($event)" @pointercancel="canvasPointerUp($event)" tabindex="0">
                     <svg class="plan-editor-svg" :viewBox="`0 0 ${plan.width} ${plan.height}`" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Plano editable" data-coordinate-space="plan-units" data-pointer-space="svg-local">
-                        <g class="editor-scene" :transform="`translate(${pan.x} ${pan.y}) scale(${zoom})`"><rect :width="plan.width" :height="plan.height" rx="12" class="plan-room"/>
+                        <rect :width="plan.width" :height="plan.height" rx="12" class="plan-room"/>
                         <template x-for="zone in zones" :key="zone.client_key || `zone-${zone.id}`"><g :transform="`rotate(${zone.rotation || 0}, ${zone.x + zone.width/2}, ${zone.y + zone.height/2})`" :class="{'is-selected': selectedZone?.client_key === zone.client_key, 'is-locked': zone.locked}" @click.stop="selectZone(zone.id ?? zone.client_key)" @pointerdown.stop="beginZoneDrag($event, zone.id ?? zone.client_key)"><rect :x="zone.x" :y="zone.y" :width="zone.width" :height="zone.height" class="plan-zone"/><text :x="zone.x + 12" :y="zone.y + 24" x-text="zone.name"></text><template x-if="selectedZone?.client_key === zone.client_key && !zone.locked"><circle class="plan-grip" :cx="zone.x + zone.width" :cy="zone.y + zone.height" r="8" @pointerdown.stop="beginResize($event, 'zone', zone.id ?? zone.client_key)"/></template></g></template>
                         <template x-for="element in elements" :key="element.id || element.client_key"><g :transform="`rotate(${element.rotation || 0}, ${element.x + element.width/2}, ${element.y + element.height/2})`" :class="{'is-selected': selectedElement?.client_key === element.client_key, 'is-locked': element.locked}" @click.stop="selectElement(element.id ?? element.client_key)" @pointerdown.stop="beginElementDrag($event, element.id ?? element.client_key)">
                             <rect :x="element.x" :y="element.y" :width="element.width" :height="element.height" rx="8" class="plan-element" :fill="element.color || '#ffffff'"/>
                             <text :x="element.x + element.width/2" :y="element.y + element.height/2" text-anchor="middle" dominant-baseline="middle" x-text="element.label"></text>
                             <template x-if="selectedElement?.client_key === element.client_key && !element.locked"><g><circle class="plan-grip" :cx="element.x + element.width" :cy="element.y + element.height" r="8" @pointerdown.stop="beginResize($event, 'element', element.id ?? element.client_key)"/><circle class="plan-rotate-grip" :cx="element.x + element.width/2" :cy="element.y - 14" r="7" @pointerdown.stop="beginRotate($event, element.id ?? element.client_key)"/></g></template>
                         </g></template>
-                    </g></svg><span class="plan-edit-notice">Edición: las mesas no ejecutan operaciones</span>
+                    </svg><span class="plan-edit-notice">Edición: las mesas no ejecutan operaciones</span>
                 </div>
             </section>
             <aside class="plan-editor-inspector" aria-label="Propiedades">
