@@ -42,6 +42,83 @@ document.addEventListener('DOMContentLoaded', () => {
     setInterval(updateClock, 30000);
 });
 
+Alpine.data('appShell', () => ({
+    collapsed: false,
+    mobileOpen: false,
+    mobileViewport: false,
+    mobileTrigger: null,
+    previousBodyOverflow: '',
+    init() {
+        try {
+            this.collapsed = localStorage.getItem('sgi-sidebar') === 'collapsed';
+        } catch {}
+        this.syncViewport();
+        this.onKeydown = event => {
+            if (event.key === 'Escape' && this.mobileOpen) {
+                event.preventDefault();
+                this.closeMobileNav();
+                return;
+            }
+            if (event.key !== 'Tab' || !this.mobileOpen) return;
+            const sidebar = this.$el.querySelector('.sidebar');
+            const focusable = [...sidebar.querySelectorAll('a[href], area[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])')]
+                .filter(element => element.getClientRects().length > 0);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (!sidebar.contains(document.activeElement)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            } else if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        };
+        this.onResize = () => {
+            const wasMobile = this.mobileViewport;
+            const focusWasInSidebar = this.$el.querySelector('.sidebar')?.contains(document.activeElement);
+            this.syncViewport();
+            if (!wasMobile && this.mobileViewport && focusWasInSidebar) {
+                this.$nextTick(() => this.$refs.mobileNavTrigger?.focus());
+            }
+            if (!this.mobileViewport && this.mobileOpen) this.closeMobileNav();
+        };
+        window.addEventListener('keydown', this.onKeydown);
+        window.addEventListener('resize', this.onResize, { passive: true });
+    },
+    destroy() {
+        window.removeEventListener('keydown', this.onKeydown);
+        window.removeEventListener('resize', this.onResize);
+        document.body.style.overflow = this.previousBodyOverflow;
+    },
+    syncViewport() {
+        this.mobileViewport = window.matchMedia('(max-width: 810px)').matches;
+    },
+    toggleSidebar() {
+        this.collapsed = !this.collapsed;
+        try {
+            localStorage.setItem('sgi-sidebar', this.collapsed ? 'collapsed' : 'expanded');
+        } catch {}
+    },
+    openMobileNav(trigger) {
+        if (this.mobileOpen) return;
+        this.mobileTrigger = trigger || document.activeElement;
+        this.mobileOpen = true;
+        this.previousBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        this.$nextTick(() => this.$refs.mobileNavClose?.focus());
+    },
+    closeMobileNav(restoreFocus = true) {
+        if (!this.mobileOpen) return;
+        this.mobileOpen = false;
+        document.body.style.overflow = this.previousBodyOverflow;
+        if (restoreFocus) this.$nextTick(() => this.mobileTrigger?.focus());
+    },
+}));
+
 const cop = amount => '$ ' + String(Number(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' COP';
 
 Alpine.data('reloj', (inicio, tarifa) => ({
