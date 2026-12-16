@@ -410,6 +410,34 @@ Alpine.data('floorPlan', () => ({
         } catch {
             this.tables = [];
         }
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('sgi-floor-state') || 'null');
+            if (saved && typeof saved === 'object') {
+                this.mode = ['floor', 'list'].includes(saved.mode) ? saved.mode : 'floor';
+                this.zoom = Number.isFinite(saved.zoom) ? Math.min(2.2, Math.max(.65, saved.zoom)) : 1;
+                this.pan = {
+                    x: Number.isFinite(saved.pan?.x) ? saved.pan.x : 0,
+                    y: Number.isFinite(saved.pan?.y) ? saved.pan.y : 0,
+                };
+                this.filter = typeof saved.filter === 'string' ? saved.filter : '';
+                this.query = typeof saved.query === 'string' ? saved.query : '';
+                this.pendingSelectionId = Number.isInteger(saved.selectedId) ? saved.selectedId : null;
+            }
+        } catch { sessionStorage.removeItem('sgi-floor-state'); }
+        this.$watch('tables', () => {
+            if (this.pendingSelectionId) {
+                this.selected = this.tables.find(table => table.id === this.pendingSelectionId) || null;
+                this.pendingSelectionId = null;
+            }
+        });
+        const persist = () => {
+            sessionStorage.setItem('sgi-floor-state', JSON.stringify({
+                mode: this.mode, zoom: this.zoom, pan: this.pan, filter: this.filter,
+                query: this.query, selectedId: this.selected?.id || null,
+            }));
+        };
+        ['mode', 'zoom', 'pan', 'filter', 'query', 'selected'].forEach(key => this.$watch(key, persist));
+        window.addEventListener('pagehide', persist, { once: true });
         this.refresh();
     },
     distribute(tables) {
@@ -572,44 +600,100 @@ Alpine.data('cobro', (total, abonado, pagos, anterior, partes) => ({
 
 Alpine.start();
 
-let enviando = false;
+const formulariosEnviando = new WeakSet();
 
 document.addEventListener('submit', async event => {
     const form = event.target;
     if (!form.matches('[data-rapido]')) return;
     event.preventDefault();
-    if (enviando) return;
+    if (formulariosEnviando.has(form)) return;
     const data = new FormData(form, event.submitter);
+    if (!data.has('_token')) {
+        const token = form.querySelector('input[name="_token"]')?.value
+            || document.querySelector('meta[name="csrf-token"]')?.content;
+        if (token) data.append('_token', token);
+    }
     const boton = event.submitter;
-    enviando = true;
-    if (boton) boton.disabled = true;
+    const productId = data.get('producto_id');
+    const controles = [...form.elements].map(control => [control, control.disabled]);
+    formulariosEnviando.add(form);
+    controles.forEach(([control]) => { control.disabled = true; });
+    const actual = document.querySelector('#contenido');
+    const foco = document.activeElement;
+    const focoId = foco?.id;
+    const focoName = foco?.name;
+    const scrollX = window.scrollX, scrollY = window.scrollY;
     try {
-        const response = await fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin' });
-        if (!response.ok) throw new Error();
-        const pagina = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const actual = document.querySelector('#contenido');
+        const response = await fetch(form.action, {
+            method: 'POST', body: data, credentials: 'same-origin',
+            headers: { Accept: 'text/html, application/xhtml+xml', 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        const responsePath = new URL(response.url || location.href, location.href).pathname.replace(/\/+$/, '') || '/';
+        if (response.redirected && ['/login', '/ingresar'].includes(responsePath)) {
+            window.location.assign(response.url);
+            return;
+        }
+        const texto = await response.text();
+        if (!response.ok) {
+            const paginaError = new DOMParser().parseFromString(texto, 'text/html');
+            const mensaje = paginaError.querySelector('.alert-danger, .invalid-feedback, [role="alert"]')?.textContent?.trim();
+            throw new Error(mensaje || (response.status === 419
+                ? 'La sesión expiró. Inicia sesión nuevamente y verifica la cuenta antes de continuar.'
+                : `No se pudo confirmar la operación (HTTP ${response.status}). Verifica la cuenta antes de volver a intentarlo.`));
+        }
+        const pagina = new DOMParser().parseFromString(texto, 'text/html');
         const siguiente = pagina.querySelector('#contenido');
+        const errorServidor = response.redirected
+            ? pagina.querySelector('#contenido .notice.error, .notice.error')
+            : null;
         if (!actual || !siguiente) {
             window.location.assign(response.url);
             return;
         }
-        if (response.url !== location.href) {
-            history.pushState(null, '', response.url);
-            window.scrollTo(0, 0);
+        const destino = response.url || form.action;
+        if (new URL(destino, location.href).pathname !== location.pathname) {
+            window.location.assign(destino);
+            return;
+        }
+        if (destino !== location.href) {
+            history.pushState(null, '', destino);
         }
         document.title = pagina.title;
+        Alpine.destroyTree(actual);
         actual.replaceChildren(...siguiente.childNodes);
-    } catch {
+        Alpine.initTree(actual);
+        if (errorServidor) {
+            const aviso = actual.querySelector('.notice.error');
+            aviso?.setAttribute('tabindex', '-1');
+            aviso?.focus({ preventScroll: true });
+            window.scrollTo(scrollX, scrollY);
+            return;
+        }
+        window.scrollTo(scrollX, scrollY);
+        let nuevoFoco = focoId ? document.getElementById(focoId) : null;
+        if (!nuevoFoco && focoName) {
+            nuevoFoco = [...document.querySelectorAll('[name]')].find(element => element.name === focoName);
+        }
+        if (!nuevoFoco && productId) {
+            const productForm = [...actual.querySelectorAll('form[data-rapido]')].find(candidate =>
+                candidate.querySelector('[name="producto_id"]')?.value === String(productId));
+            nuevoFoco = productForm?.querySelector('button[type="submit"], input[type="submit"]');
+        }
+        nuevoFoco?.focus({ preventScroll: true });
+        if (document.querySelector('.floor-page')) Alpine.$data(document.querySelector('.floor-page')).refresh();
+    } catch (error) {
         document.querySelector('[data-error-red]')?.remove();
         const aviso = document.createElement('p');
         aviso.className = 'notice error';
         aviso.dataset.errorRed = '';
         aviso.setAttribute('role', 'alert');
-        aviso.textContent = 'No se pudo confirmar la operación. Actualiza la cuenta antes de intentarlo otra vez.';
+        aviso.tabIndex = -1;
+        aviso.textContent = error.message || 'No se pudo confirmar la operación. Verifica la cuenta antes de volver a intentarlo.';
         document.querySelector('#contenido')?.prepend(aviso);
+        aviso.focus?.();
     } finally {
-        enviando = false;
-        if (boton) boton.disabled = false;
+        formulariosEnviando.delete(form);
+        controles.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
     }
 });
 
@@ -617,6 +701,6 @@ window.addEventListener('popstate', () => location.reload());
 
 setInterval(() => {
     const tablero = document.querySelector('.floor-page');
-    if (!tablero || enviando || document.hidden) return;
+    if (!tablero || document.hidden) return;
     Alpine.$data(tablero).refresh();
 }, 12000);

@@ -11,8 +11,8 @@
         <div><p class="eyebrow">{{ $cuenta->mesa->modalidad ?? 'Zona social' }} · Cuenta #{{ $cuenta->id }}</p><h1>{{ $cuenta->mesa->nombre }}</h1></div>
         <span class="status {{ $cuenta->mesa->estado }}"><i></i>{{ $cobrable ? 'Por cobrar' : 'Ocupada' }}</span>
     </header>
-    <div class="grid gap-5 xl:grid-cols-[1.25fr_1fr] items-start">
-        <div class="grid gap-5">
+    <div class="pos-layout grid gap-5 xl:grid-cols-[1.25fr_1fr] items-start">
+        <div class="pos-workspace grid gap-5">
             @if (!$abonado)
                 @if($cuenta->mesa->tipo === 'billar')
                     <section class="panel section" x-data="reloj({{ $cuenta->inicio_tiempo?->timestamp ?? 0 }}, {{ $cuenta->tarifa_cronometro ?? 0 }})">
@@ -47,9 +47,14 @@
                 @endif
                 <section class="panel section" x-data="catalogo">
                     <h2 class="section-title"><x-icon name="consumo"/> Catálogo del bar</h2>
-                    <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="grid gap-3">
                         <label>Buscar producto<input type="search" placeholder="Ej. Águila" x-model="busqueda"></label>
-                        <label>Categoría<select x-model="categoria"><option value="">Todas</option>@foreach(\App\Models\Producto::CATEGORIAS as $categoria)<option>{{ $categoria }}</option>@endforeach</select></label>
+                        <div class="catalog-categories" role="group" aria-label="Filtrar por categoría">
+                            <button type="button" class="catalog-category" :aria-pressed="categoria === ''" @click="categoria = ''">Todas</button>
+                            @foreach(\App\Models\Producto::CATEGORIAS as $categoria)
+                                <button type="button" class="catalog-category" :aria-pressed="categoria === @js($categoria)" @click="categoria = @js($categoria)">{{ $categoria }}</button>
+                            @endforeach
+                        </div>
                     </div>
                     <div class="grid grid-cols-2 gap-3 lg:grid-cols-3">
                         @forelse($productos as $producto)
@@ -120,7 +125,7 @@
                 </section>
             @endif
         </div>
-        <section class="panel section">
+        <section class="panel section pos-ticket">
             <h2 class="section-title"><x-icon name="recibo"/> Comanda</h2>
             <p class="muted">Abierta a las {{ $cuenta->fecha_apertura->format('H:i:s') }}</p>
             <div class="line-list">
