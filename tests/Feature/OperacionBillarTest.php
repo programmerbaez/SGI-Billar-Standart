@@ -17,6 +17,36 @@ class OperacionBillarTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    public function test_tablero_datos_expone_mesas_y_cuenta_activa_solo_a_usuarios_autenticados(): void
+    {
+        $mesa = Mesa::factory()->create(['tipo' => 'billar', 'estado' => 'ocupada', 'tarifa_partida' => 2000]);
+        $cuenta = Cuenta::factory()->create(['mesa_id' => $mesa->id]);
+        $cuenta->detalles()->create([
+            'tipo_item' => 'partida', 'mesa_id' => $mesa->id, 'descripcion' => 'Partidas de billar',
+            'cantidad' => 2, 'precio_unitario' => 2000, 'subtotal' => 4000, 'user_id' => $cuenta->user_id,
+        ]);
+        $inactiva = Mesa::factory()->create(['activa' => false]);
+
+        $this->get(route('tablero.datos'))->assertRedirectToRoute('login');
+        $response = $this->actingAs($cuenta->usuario)->get(route('tablero.datos'))->assertOk()
+            ->assertJsonPath('data.0.id', $mesa->id)
+            ->assertJsonPath('data.0.tarifa_partida', 2000)
+            ->assertJsonPath('data.0.layout.x', 80)
+            ->assertJsonPath('data.0.cuenta_activa.id', $cuenta->id)
+            ->assertJsonPath('data.0.cuenta_activa.total', 4000)
+            ->assertJsonPath('data.0.cuenta_activa.partidas', 2)
+            ->assertJsonPath('data.0.cuenta_activa.detalles_vigentes.0.descripcion', 'Partidas de billar')
+            ->assertJsonMissingPath('data.0.cuenta_activa.detalles_vigentes.0.costo_unitario')
+            ->assertJsonMissingPath('data.0.cuenta_activa.pagos')
+            ->assertJsonMissingPath('data.0.activa')
+            ->assertJsonMissingPath('data.0.created_at')
+            ->assertJsonMissingPath('data.0.cuenta_activa.user_id')
+            ->assertJsonMissingPath('data.0.cuenta_activa.created_at')
+            ->assertJsonMissingPath('data.0.cuenta_activa.detalles_vigentes.0.precio_unitario')
+            ->assertJsonMissingPath('data.1');
+        $response->assertJsonMissing(['id' => $inactiva->id]);
+    }
+
     public function test_el_mesero_ingresa_y_solo_el_administrador_puede_anular_y_consultar_costos(): void
     {
         $mesero = User::factory()->create(['role' => 'mesero']);

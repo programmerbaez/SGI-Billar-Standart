@@ -46,6 +46,129 @@ Alpine.data('reloj', (inicio, tarifa) => ({
     get estimado() { return this.inicio ? Math.round(Math.max(1, Math.ceil(this.segundos / 60)) * this.tarifa / 60) : 0; },
 }));
 
+Alpine.data('floorPlan', () => ({
+    tables: [],
+    selected: null,
+    filter: '',
+    query: '',
+    mode: 'floor',
+    grid: false,
+    zoom: 1,
+    pan: { x: 0, y: 0 },
+    dragging: false,
+    pointer: null,
+    pollController: null,
+    get visibleTables() {
+        const query = this.query.trim().toLocaleLowerCase('es-CO');
+        return this.tables.filter(table => (!this.filter || table.estado === this.filter)
+            && (!query || table.name.toLocaleLowerCase('es-CO').includes(query)));
+    },
+    init() {
+        try {
+            this.tables = this.distribute(JSON.parse(this.$el.dataset.tables || '[]').map(table => this.normalize(table, false)));
+        } catch {
+            this.tables = [];
+        }
+    },
+    distribute(tables) {
+        const counts = { billar: 0, consumo: 0 };
+        return tables.map(table => {
+            const index = counts[table.tipo] ?? 0;
+            counts[table.tipo] = index + 1;
+            const columns = table.tipo === 'consumo' ? 2 : 3;
+            const column = index % columns;
+            const row = Math.floor(index / columns);
+            const left = table.tipo === 'consumo' ? 72 : 8;
+            const width = table.tipo === 'consumo' ? 24 : 58;
+            return { ...table, x: left + (column + 0.5) * width / columns, y: 20 + row * 22 };
+        });
+    },
+    normalize(table, fromApi = true) {
+        const account = table.cuenta ?? table.cuenta_activa;
+        const layout = table.layout || {};
+        const x = fromApi ? Number(layout.x || 0) / 800 * 100 : Number(table.x || 0);
+        const y = fromApi ? Number(layout.y || 0) / 520 * 100 : Number(table.y || 0);
+        const details = account?.details ?? account?.detalles_vigentes ?? [];
+        const total = Number(account?.total || 0);
+        const paid = Number(account?.paid ?? account?.abonado ?? 0);
+        return {
+            id: Number(table.id),
+            name: table.name ?? table.nombre ?? '',
+            tipo: table.tipo,
+            modalidad: table.modalidad,
+            estado: table.estado,
+            tarifas: table.tarifas ?? { partida: Number(table.tarifa_partida || 0), hora: Number(table.tarifa_hora || 0) },
+            x: Math.min(94, Math.max(6, x)),
+            y: Math.min(90, Math.max(12, y)),
+            layout,
+            cuenta: account ? {
+                id: Number(account.id),
+                estado: account.estado,
+                openedAt: account.openedAt ?? account.fecha_apertura ?? null,
+                partidas: Number(account.partidas || 0),
+                total,
+                paid,
+                balance: Number(account.balance ?? total - paid),
+                timerStart: account.timerStart ?? account.inicio_tiempo ?? null,
+                timerRate: account.timerRate ?? account.tarifa_cronometro ?? 0,
+                details: details.map(detail => ({
+                    id: Number(detail.id),
+                    description: detail.description ?? detail.descripcion ?? '',
+                    quantity: Number(detail.quantity ?? detail.cantidad ?? 0),
+                    total: Number(detail.total ?? detail.subtotal ?? 0),
+                })),
+            } : null,
+        };
+    },
+    select(table) {
+        this.selected = table;
+    },
+    money(value) { return cop(Number(value || 0)); },
+    zoomOut() { this.zoomBy(-0.1); },
+    zoomIn() { this.zoomBy(0.1); },
+    zoomBy(delta) { this.zoom = Math.min(2.2, Math.max(0.65, Number((this.zoom + delta).toFixed(2)))); },
+    fit() { this.zoom = 1; this.pan = { x: 0, y: 0 }; },
+    reset() { this.fit(); this.filter = ''; this.query = ''; this.mode = 'floor'; },
+    startPan(event) {
+        if (event.target.closest('.floor-table')) return;
+        this.dragging = true;
+        this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    movePan(event) {
+        if (!this.dragging || !this.pointer || this.pointer.id !== event.pointerId) return;
+        this.pan.x += event.clientX - this.pointer.x;
+        this.pan.y += event.clientY - this.pointer.y;
+        this.pointer.x = event.clientX;
+        this.pointer.y = event.clientY;
+    },
+    endPan() { this.dragging = false; this.pointer = null; },
+    panBy(dx, dy) { this.pan.x += dx; this.pan.y += dy; },
+    async refresh() {
+        if (this.pollController) return;
+        const controller = new AbortController();
+        this.pollController = controller;
+        try {
+            const response = await fetch(this.$el.dataset.endpoint, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            });
+            if (!response.ok || response.redirected) return;
+            const payload = await response.json();
+            if (!Array.isArray(payload.data) || !this.$el.isConnected) return;
+            const next = this.distribute(payload.data.map(table => this.normalize(table)));
+            const previous = this.selected?.id;
+            this.tables = next;
+            this.selected = next.find(table => table.id === previous) || null;
+        } catch (error) {
+            if (error.name !== 'AbortError') console.warn('No se pudo actualizar el plano de mesas.');
+        } finally {
+            if (this.pollController === controller) this.pollController = null;
+        }
+    },
+}));
+
 Alpine.data('arqueo', real => ({ real, cop }));
 
 const filtrosCatalogo = new Map();
@@ -126,16 +249,8 @@ document.addEventListener('submit', async event => {
 
 window.addEventListener('popstate', () => location.reload());
 
-setInterval(async () => {
-    const tablero = document.querySelector('[data-tablero]');
-    if (!tablero || enviando || document.hidden || tablero.contains(document.activeElement)) return;
-    try {
-        const response = await fetch(location.href, { credentials: 'same-origin' });
-        if (!response.ok || response.redirected) return;
-        const pagina = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const nuevo = pagina.querySelector('[data-tablero]');
-        if (nuevo && !enviando && tablero.isConnected && !tablero.contains(document.activeElement)) tablero.replaceWith(nuevo);
-    } catch {
-        // Se conserva el tablero visible hasta la siguiente consulta.
-    }
+setInterval(() => {
+    const tablero = document.querySelector('.floor-page');
+    if (!tablero || enviando || document.hidden) return;
+    Alpine.$data(tablero).refresh();
 }, 12000);

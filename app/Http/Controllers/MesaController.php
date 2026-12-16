@@ -25,6 +25,50 @@ class MesaController extends Controller
         return view('tablero', compact('mesas'));
     }
 
+    public function datos(): \Illuminate\Http\JsonResponse
+    {
+        $mesas = DB::transaction(function () {
+            return Mesa::where('activa', true)->with(['cuentaActiva' => fn ($query) => $query
+                ->withSum('detallesVigentes as total', 'subtotal')
+                ->withSum(['detallesVigentes as partidas' => fn ($q) => $q->where('tipo_item', 'partida')], 'cantidad')
+                ->withSum('pagos as abonado', 'total')
+                ->with(['detallesVigentes:id,cuenta_id,tipo_item,descripcion,cantidad,subtotal'])])
+                ->orderBy('tipo')->orderBy('modalidad')->orderBy('id')->get();
+        }, 3);
+        $data = $mesas->map(function (Mesa $mesa, int $index): array {
+            $cuenta = $mesa->cuentaActiva;
+
+            return [
+                'id' => $mesa->id,
+                'nombre' => $mesa->nombre,
+                'tipo' => $mesa->tipo,
+                'modalidad' => $mesa->modalidad,
+                'estado' => $mesa->estado,
+                'tarifa_partida' => $mesa->tarifa_partida,
+                'layout' => ['group' => $mesa->tipo.'-'.$mesa->modalidad, 'x' => 80 + ($index % 4) * 180, 'y' => 80 + intdiv($index, 4) * 140],
+                'cuenta_activa' => $cuenta ? [
+                    'id' => $cuenta->id,
+                    'estado' => $cuenta->estado,
+                    'fecha_apertura' => $cuenta->fecha_apertura,
+                    'inicio_tiempo' => $cuenta->inicio_tiempo,
+                    'tarifa_cronometro' => $cuenta->tarifa_cronometro,
+                    'total' => $cuenta->total,
+                    'partidas' => $cuenta->partidas,
+                    'abonado' => $cuenta->abonado,
+                    'detalles_vigentes' => $cuenta->detallesVigentes->map(fn (DetalleCuenta $detalle): array => [
+                        'id' => $detalle->id,
+                        'tipo_item' => $detalle->tipo_item,
+                        'descripcion' => $detalle->descripcion,
+                        'cantidad' => $detalle->cantidad,
+                        'subtotal' => $detalle->subtotal,
+                    ])->values(),
+                ] : null,
+            ];
+        })->values();
+
+        return response()->json(['data' => $data, 'snapshot_at' => now()->toISOString()]);
+    }
+
     public function ver(Cuenta $cuenta): View|RedirectResponse
     {
         if ($cuenta->estado === 'pagada') {

@@ -18,6 +18,7 @@ Route::post('/salir', [AccesoController::class, 'salir'])->middleware('auth')->n
 
 Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
     Route::get('/tablero', [MesaController::class, 'index'])->name('tablero');
+    Route::get('/tablero/datos', [MesaController::class, 'datos'])->name('tablero.datos');
     Route::post('/mesas/{mesa}/abrir', [MesaController::class, 'abrir'])->name('mesas.abrir');
     Route::get('/cuentas/{cuenta}', [MesaController::class, 'ver'])->name('cuentas.ver');
     Route::post('/cuentas/{cuenta}/partidas', [MesaController::class, 'partidas'])->name('cuentas.partidas');
