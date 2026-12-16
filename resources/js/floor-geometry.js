@@ -106,6 +106,7 @@ function intersects(first, second, gap = 0) {
 export function distributeTables(tables, plan, occupied = []) {
     if (!tables.length) return [];
 
+    tables = [...tables];
     const dimensions = automaticPlanDimensions(tables, plan, occupied);
     const totalCount = tables.length + occupied.length;
     const aspect = dimensions.width / dimensions.height;
@@ -175,6 +176,17 @@ export function distributeTables(tables, plan, occupied = []) {
     ];
 }
 
+export function tablesForCategory(tables, elements, plan, social) {
+    const category = tables.filter(table => (table.tipo === 'consumo') === social);
+    const positioned = new Map(elements.filter(element => element.mesa_id).map(element => [Number(element.mesa_id), element]));
+    const saved = category.filter(table => positioned.has(table.id) && !table.unplaced)
+        .map(table => ({ ...table, ...tablePlacement(positioned.get(table.id)), layout: positioned.get(table.id), unplaced: false }));
+    const savedIds = new Set(saved.map(table => table.id));
+    const fallback = category.filter(table => !savedIds.has(table.id));
+
+    return [...saved, ...distributeTables(fallback, plan, saved)];
+}
+
 export function tablesForPlan(tables, selectedPlanId, activePlanId, assignedMesaIds = []) {
     if (String(selectedPlanId) === String(activePlanId)) return tables;
     const assigned = assignedMesaIds instanceof Set ? assignedMesaIds : new Set(assignedMesaIds);
@@ -183,24 +195,42 @@ export function tablesForPlan(tables, selectedPlanId, activePlanId, assignedMesa
 
 export function layoutBounds({ plan, zones = [], elements = [], walls = [] } = {}) {
     let bounds = null;
+    const dimensions = planDimensions(plan);
+    bounds = union(bounds, { left: 0, top: 0, right: dimensions.width, bottom: dimensions.height });
 
     for (const item of [...zones, ...elements, ...walls]) {
         bounds = union(bounds, rotatedRect(item));
         if (item?.label) bounds = union(bounds, labelRect(item));
     }
 
-    if (bounds) {
-        return {
-            x: bounds.left,
-            y: bounds.top,
-            width: Math.max(1, bounds.right - bounds.left),
-            height: Math.max(1, bounds.bottom - bounds.top),
-        };
+    return {
+        x: bounds.left,
+        y: bounds.top,
+        width: Math.max(1, bounds.right - bounds.left),
+        height: Math.max(1, bounds.bottom - bounds.top),
+    };
+}
+
+export function renderedLayoutBounds({ plan, zones = [], elements = [], walls = [], tables = [] } = {}) {
+    const bounds = layoutBounds({ plan, zones, elements, walls });
+    let edges = {
+        left: bounds.x,
+        top: bounds.y,
+        right: bounds.x + bounds.width,
+        bottom: bounds.y + bounds.height,
+    };
+
+    for (const table of tables) {
+        const tableBounds = centeredRect(table);
+        if (tableBounds) edges = union(edges, tableBounds);
     }
 
-    const dimensions = planDimensions(plan);
-
-    return { x: 0, y: 0, width: dimensions.width, height: dimensions.height };
+    return {
+        x: edges.left,
+        y: edges.top,
+        width: Math.max(1, edges.right - edges.left),
+        height: Math.max(1, edges.bottom - edges.top),
+    };
 }
 
 export function tablePlacement(element, fallback = {}) {

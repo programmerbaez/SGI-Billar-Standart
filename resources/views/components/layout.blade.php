@@ -44,6 +44,7 @@
         <div class="profile">
             <span class="avatar">{{ mb_substr(auth()->user()->name, 0, 1) }}</span>
             <span class="profile-name"><b>{{ auth()->user()->name }}</b><small>{{ auth()->user()->role === 'admin' ? 'Administrador' : 'Mesero' }}</small></span>
+            <form method="post" action="{{ route('salir') }}">@csrf<button class="profile-logout" type="submit" aria-label="Cerrar sesión" title="Cerrar sesión"><x-icon name="salir"/></button></form>
         </div>
     </aside>
     <div class="shell-main">
@@ -54,7 +55,7 @@
             <select id="theme-mode" class="theme-select" aria-label="Tema de apariencia">
                 <option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option>
             </select>
-            <details class="account-menu"><summary><span class="avatar">{{ mb_substr(auth()->user()->name, 0, 1) }}</span><span>{{ auth()->user()->name }}</span></summary><div class="account-popover"><span>{{ auth()->user()->role === 'admin' ? 'Administrador' : 'Mesero' }}</span><form method="post" action="{{ route('salir') }}">@csrf<button type="submit"><x-icon name="salir"/> Cerrar sesión</button></form></div></details>
+            <details class="account-menu"><summary><span class="avatar">{{ mb_substr(auth()->user()->name, 0, 1) }}</span><span>{{ auth()->user()->name }}</span></summary><div class="account-popover"><span>{{ auth()->user()->role === 'admin' ? 'Administrador' : 'Mesero' }}</span></div></details>
         </header>
         <main id="contenido" class="workspace">
             <x-mensajes/>

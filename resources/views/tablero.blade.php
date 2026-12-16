@@ -27,92 +27,168 @@
         });
         $isAdmin = auth()->user()?->role === 'admin';
     @endphp
-        <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}" data-plans='@json($planos)' data-plan-url-base="{{ $isAdmin ? url('/admin/planos') : '' }}">
-        <header class="page-head">
-            <div><p class="eyebrow">Sala · En vivo</p><h1>Plano de mesas</h1></div>
-            <div class="floor-live"><span></span> Sala abierta <span class="date">{{ now()->translatedFormat('j \\d\\e F, Y') }}</span></div>
-        </header>
-        <div class="floor-toolbar">
-            @if($isAdmin)
-                <label class="floor-plan-select"><span class="sr-only">Seleccionar plano</span><select aria-label="Seleccionar plano" x-model="selectedPlanId" @change="setPlan($event.target.value)"><template x-for="plan in plans" :key="plan.id"><option :value="plan.id" x-text="plan.name"></option></template></select></label>
-            @endif
-            <label class="floor-search"><span class="sr-only">Buscar mesa</span><x-icon name="buscar"/><input type="search" placeholder="Buscar mesa…" x-model="query"></label>
-            <div class="floor-filters" role="group" aria-label="Filtrar mesas">
-                <button :aria-pressed="filter === ''" @click="filter = ''">Todas</button>
-                <button :aria-pressed="filter === 'libre'" @click="filter = filter === 'libre' ? '' : 'libre'"><i class="filter-dot free"></i>Libres</button>
-                <button :aria-pressed="filter === 'ocupada'" @click="filter = filter === 'ocupada' ? '' : 'ocupada'"><i class="filter-dot busy"></i>Ocupadas</button>
-                <button :aria-pressed="filter === 'por_cobrar'" @click="filter = filter === 'por_cobrar' ? '' : 'por_cobrar'"><i class="filter-dot due"></i>Por cobrar</button>
+    <style>
+        .sgi-room { --bg:#f1f4f7; --zone:#e6eaf0; --line:#b7c0cc; --ink:#4d5a6b; --libre:#277858; --ocupada:#3466a5; --cobrar:#925911; display:grid; gap:16px; width:100%; min-width:0; }
+        :root[data-theme="dark"] .sgi-room { --bg:#1d2129; --zone:#232730; --line:#454b58; --ink:#aeb5c2; --libre:#95d2ad; --ocupada:#9db8ff; --cobrar:#e8c275; }
+        .sgi-room [x-cloak] { display:none!important; }
+        .sgi-head, .sgi-bar, .sgi-counts, .sgi-side-head { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+        .sgi-head, .sgi-side-head { justify-content:space-between; }
+        .sgi-head h1 { margin:0; font-size:clamp(22px,2.4vw,30px); font-weight:650; }
+        .sgi-open { color:var(--libre); font-size:14px; }
+        .sgi-bar select, .sgi-bar input, .sgi-bar a { min-height:48px; }
+        .sgi-bar label { flex:1 1 200px; }
+        .sgi-bar input { width:100%; }
+        .sgi-counts { gap:8px 20px; font-size:14px; }
+        .sgi-dot { display:inline-block; width:10px; height:10px; margin-right:6px; border-radius:50%; background:currentColor; }
+        .libre { color:var(--libre); } .ocupada { color:var(--ocupada); } .por_cobrar { color:var(--cobrar); } .inactiva { color:var(--ink); }
+        .sgi-stage { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-items:start; }
+        .sgi-map { padding:12px; border:1px solid var(--borde); border-radius:12px; background:var(--bg); overflow-x:auto; }
+        .sgi-map svg { display:block; width:100%; min-width:640px; height:auto; }
+        .sgi-zone { fill:var(--zone); stroke:var(--line); stroke-width:2; stroke-dasharray:10 8; }
+        .sgi-zone-text { fill:var(--ink); font-size:22px; font-weight:500; letter-spacing:.12em; }
+        .sgi-table { cursor:pointer; outline:none; }
+        .sgi-table .rail { fill:#4b505a; stroke:transparent; stroke-width:4; }
+        .sgi-table .ring { stroke:#6f7d75; stroke-width:6; }
+        .sgi-table .felt { fill:#3d6650; }
+        .sgi-table.is-ocupada .felt { fill:#456699; }
+        .sgi-table.is-por_cobrar .felt { fill:#82601f; }
+        .sgi-table.is-inactiva .felt { fill:#46515f; }
+        .sgi-table.is-selected .rail, .sgi-table.is-selected .ring, .sgi-table:focus-visible .rail, .sgi-table:focus-visible .ring { stroke:var(--accion); }
+        .sgi-table.is-muted { opacity:.25; pointer-events:none; }
+        .sgi-table .name { fill:#fff; font-size:27px; font-weight:700; }
+        .sgi-table .number { fill:#fff; font-size:25px; font-weight:500; }
+        .sgi-table .status { fill:currentColor; font-size:22px; }
+        .sgi-table .label { fill:var(--ink); font-size:22px; }
+        .sgi-side { display:grid; gap:12px; padding:16px; border:1px solid var(--borde); border-radius:12px; background:var(--panel); }
+        .sgi-side h2 { margin:0; font-size:19px; font-weight:650; }
+        .sgi-amount { display:grid; gap:4px; padding:12px; border-radius:8px; background:var(--fondo); }
+        .sgi-amount strong { font-size:23px; }
+        @media (min-width:1051px) { .sgi-stage.has-detail { grid-template-columns:minmax(0,1fr) 280px; } }
+    </style>
+
+    <section class="sgi-room" x-data="floorPlan"
+        data-tables="{{ $floorTables->toJson() }}"
+        data-endpoint="{{ route('tablero.datos') }}"
+        data-operational-url="{{ route('planos.operativo') }}"
+        data-plans="{{ json_encode($planos, JSON_THROW_ON_ERROR) }}"
+        data-plan-url-base="{{ $isAdmin ? url('/admin/planos') : '' }}">
+
+        {{-- Distribución automática: billar y zona social, 2 columnas cada una --}}
+        <div style="display:grid;gap:16px;min-width:0" x-data="{
+            sala(list) {
+                const billar = list.filter(t => t.tipo !== 'consumo');
+                const social = list.filter(t => t.tipo === 'consumo');
+                const filas = Math.max(2, Math.ceil(billar.length / 2), Math.ceil(social.length / 2));
+                const alto = 578 + (filas - 2) * 260;
+                const items = [
+                    ...billar.map((t, i) => ({ t, social: false, x: 112 + (i % 2) * 333, y: 374 + Math.floor(i / 2) * 253 })),
+                    ...social.map((t, i) => ({ t, social: true, x: 874 + (i % 2) * 186, y: 449 + Math.floor(i / 2) * 260, num: String(t.name).match(/\d+/)?.[0] || i + 1 }))
+                ];
+                return { items, alto };
+            },
+            visible(t) { return this.visibleTables.some(v => v.id === t.id) },
+            pick(t) { if (this.visible(t)) this.select(t) },
+            stateName(s, tipo) { return ({ libre:'Disponible', ocupada: tipo === 'consumo' ? 'En consumo' : 'Ocupada', por_cobrar:'Por cobrar', inactiva:'Inactiva' })[s] || s },
+            pesos(v) { return '$' + Math.round(Number(v) || 0).toLocaleString('es-CO') },
+            pool(t) { return !/tres|carambola/i.test(t.modalidad || '') }
+        }">
+            <header class="sgi-head">
+                <h1>Plano de mesas</h1>
+                <span class="sgi-open"><i class="sgi-dot"></i>Sala abierta</span>
+            </header>
+
+            <div class="sgi-bar">
+                @if($isAdmin)
+                    <select aria-label="Seleccionar plano" x-model="selectedPlanId" @change="setPlan($event.target.value)">
+                        <template x-for="p in plans" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>
+                    </select>
+                @endif
+                <label><span class="sr-only">Buscar mesa</span><input type="search" placeholder="Buscar mesa" x-model="query"></label>
+                @if($isAdmin)
+                    <a class="button secondary" href="{{ route('planos.editor') }}">✎ Editar plano</a>
+                @endif
             </div>
-            <div class="floor-modes" role="group" aria-label="Vista">
-                <button :aria-pressed="mode === 'floor'" @click="setMode('floor')">Plano</button>
-                <button :aria-pressed="mode === 'grid'" @click="setMode('grid')">Cuadrícula</button>
-                <button :aria-pressed="mode === 'list'" @click="setMode('list')">Lista</button>
+
+            <div class="sgi-counts">
+                <span class="libre"><i class="sgi-dot"></i><span x-text="tables.filter(t => t.estado === 'libre').length"></span> disponibles</span>
+                <span class="ocupada"><i class="sgi-dot"></i><span x-text="tables.filter(t => t.estado === 'ocupada').length"></span> ocupadas</span>
+                <span class="por_cobrar"><i class="sgi-dot"></i><span x-text="tables.filter(t => t.estado === 'por_cobrar').length"></span> por cobrar</span>
             </div>
-        </div>
-        <div class="floor-layout" :class="{ 'has-selection': !!selected && mode === 'floor', 'is-nonfloor': mode !== 'floor' }">
-            <section class="floor-viewport panel" aria-label="Plano de la sala" x-show="mode === 'floor'" x-ref="floorViewport">
-                <div class="floor-canvas" data-floor-viewport :class="{ 'show-grid': grid }">
-                    <svg class="floor-room" data-floor-svg role="img" aria-label="Plano interactivo de la sala" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet">
-                        <g data-floor-scene>
-                            <rect data-floor-background x="0" y="0" :width="Math.max(1, Number(plan?.width) || 1200)" :height="Math.max(1, Number(plan?.height) || 800)" rx="18"/>
-                            <rect class="floor-boundary" x="12" y="12" :width="Math.max(1, (Number(plan?.width) || 1200) - 24)" :height="Math.max(1, (Number(plan?.height) || 800) - 24)" rx="16"/>
-                            <template x-for="(zone, index) in zones || []" :key="zone.id ?? zone.client_key ?? index">
-                                <g class="floor-zone-svg" :transform="`translate(${zone.x} ${zone.y}) rotate(${zone.rotation || 0} ${zone.width / 2} ${zone.height / 2})`">
-                                    <rect :width="zone.width" :height="zone.height" rx="14"/>
-                                    <text :x="12" y="24" x-text="zone.name"></text>
+
+            <div class="sgi-stage" :class="{ 'has-detail': !!selected }">
+                <div class="sgi-map">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="30 229 1160 670" x-effect="$el.setAttribute('viewBox', `30 229 1160 ${sala(tables).alto + 92}`)" aria-label="Plano interactivo de mesas">
+                        <rect x="46" y="245" width="1128" height="637" :height="sala(tables).alto + 59" rx="16" fill="none" stroke="var(--line)" stroke-width="4"/>
+                        <rect class="sgi-zone" x="73" y="272" width="686" height="578" :height="sala(tables).alto" rx="12"/>
+                        <rect class="sgi-zone" x="787" y="272" width="358" height="578" :height="sala(tables).alto" rx="12"/>
+                        <text class="sgi-zone-text" x="105" y="320">BILLAR</text>
+                        <text class="sgi-zone-text" x="817" y="320">ZONA SOCIAL</text>
+
+                        <template x-for="item in sala(tables).items" :key="item.t.id">
+                            <g class="sgi-table" role="button"
+                                :class="`is-${item.t.estado} ${selected?.id === item.t.id ? 'is-selected' : ''} ${visible(item.t) ? '' : 'is-muted'}`"
+                                :transform="`translate(${item.x} ${item.y})`"
+                                :tabindex="visible(item.t) ? 0 : -1"
+                                :aria-label="`${item.t.name}, ${stateName(item.t.estado, item.t.tipo)}`"
+                                @click="pick(item.t)" @keydown.enter.prevent="pick(item.t)" @keydown.space.prevent="pick(item.t)">
+
+                                <g x-show="!item.social">
+                                    <rect class="rail" width="272" height="146" rx="10"/>
+                                    <rect class="felt" x="12" y="12" width="248" height="122" rx="4"/>
+                                    <g x-show="pool(item.t)" fill="#1a1d22">
+                                        <circle cx="13" cy="13" r="9"/><circle cx="136" cy="13" r="9"/><circle cx="259" cy="13" r="9"/>
+                                        <circle cx="13" cy="133" r="9"/><circle cx="136" cy="133" r="9"/><circle cx="259" cy="133" r="9"/>
+                                    </g>
+                                    <text class="name" x="136" y="78" text-anchor="middle" x-text="item.t.name"></text>
+                                    <text class="status" :class="item.t.estado" x="136" y="184" text-anchor="middle"
+                                        x-text="stateName(item.t.estado, item.t.tipo) + (item.t.cuenta ? ' · ' + pesos(item.t.cuenta.balance) : '')"></text>
                                 </g>
-                            </template>
-                            <template x-for="table in mapTables" :key="table.id">
-                                <g class="floor-table-svg" role="button" tabindex="0" :class="[table.estado, { selected: selected?.id === table.id }]" :transform="`translate(${table.x ?? table.layout?.x ?? 100} ${table.y ?? table.layout?.y ?? 100}) rotate(${table.rotation || 0})`" @click="select(table)" @keydown.enter.prevent="select(table)" @keydown.space.prevent="select(table)" :aria-label="`${table.name}, ${table.estado}`" :aria-pressed="selected?.id === table.id">
-                                    <rect class="table-surface" :x="-(Number(table.width) || 180) / 2" :y="-(Number(table.height) || 120) / 2" :width="Number(table.width) || 180" :height="Number(table.height) || 120" :rx="Math.max(4, Math.min(Number(table.width) || 180, Number(table.height) || 120) * 0.055)"/>
-                                    <rect class="table-felt" :x="-(Number(table.width) || 180) * 0.42" :y="-(Number(table.height) || 120) * 0.38" :width="(Number(table.width) || 180) * 0.84" :height="(Number(table.height) || 120) * 0.76" :rx="Math.max(2, Math.min(Number(table.width) || 180, Number(table.height) || 120) * 0.025)"/>
-                                    <template x-if="!String(table.modalidad || '').toLowerCase().match(/tres|carambola/) && table.tipo !== 'consumo'">
-                                        <g class="table-pockets">
-                                            <circle :cx="-(Number(table.width) || 180) * 0.42" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
-                                            <circle cx="0" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
-                                            <circle :cx="(Number(table.width) || 180) * 0.42" :cy="-(Number(table.height) || 120) * 0.38" r="5"/>
-                                            <circle :cx="-(Number(table.width) || 180) * 0.42" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
-                                            <circle cx="0" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
-                                            <circle :cx="(Number(table.width) || 180) * 0.42" :cy="(Number(table.height) || 120) * 0.38" r="5"/>
-                                        </g>
-                                    </template>
-                                    <circle class="table-state-mark" :cx="(Number(table.width) || 180) * 0.45" :cy="-(Number(table.height) || 120) * 0.45" r="8"/>
-                                    <text class="table-label" x="0" y="0" text-anchor="middle" dominant-baseline="central" :textLength="(Number(table.width) || 180) * 0.68" lengthAdjust="spacingAndGlyphs" x-text="table.name"></text>
-                                    <text class="table-state-label" x="0" :y="(Number(table.height) || 120) * 0.19" text-anchor="middle" x-text="table.estado === 'libre' ? 'Disponible' : table.estado === 'por_cobrar' ? 'Por cobrar' : table.estado === 'inactiva' ? 'Inactiva' : 'En juego'"></text>
-                                    <text class="table-balance-label" x="0" :y="(Number(table.height) || 120) * 0.31" text-anchor="middle" x-show="table.cuenta" x-text="money(table.cuenta?.balance)"></text>
+
+                                <g x-show="item.social">
+                                    <g fill="#656d79">
+                                        <rect x="-22" y="-72" width="44" height="30" rx="7"/><rect x="-22" y="42" width="44" height="30" rx="7"/>
+                                        <rect x="-72" y="-22" width="30" height="44" rx="7"/><rect x="42" y="-22" width="30" height="44" rx="7"/>
+                                    </g>
+                                    <circle class="ring felt" r="50"/>
+                                    <text class="number" y="9" text-anchor="middle" x-text="item.num"></text>
+                                    <text class="label" y="96" text-anchor="middle" x-text="item.t.name"></text>
                                 </g>
-                            </template>
-                        </g>
+                            </g>
+                        </template>
                     </svg>
                 </div>
-                <div class="floor-unplaced-notice" x-cloak x-show="mode === 'floor' && visibleTables.some(table => table.unplaced)" role="status">
-                    <span><strong x-text="visibleTables.filter(table => table.unplaced).length"></strong> mesas no caben en el plano actual.</span>
-                    <button type="button" class="button secondary" @click="setMode('list')">Ver lista</button>
-                </div>
-                @if($isAdmin)<a class="floor-editor-link" href="{{ route('planos.editor') }}">Editar plano</a>@endif
-            </section>
-            <aside class="floor-detail panel" :class="{ 'is-open': !!selected }" x-show="selected" x-cloak aria-live="polite">
-                <template x-if="selected">
-                    <div class="detail-content">
-                        <div class="detail-heading"><div><p class="eyebrow" x-text="selected.tipo === 'consumo' ? 'Zona social' : selected.modalidad || 'Mesa de billar'"></p><h2 x-text="selected.name"></h2></div><button class="icon-button" aria-label="Cerrar detalle" @click="selected = null">×</button></div>
-                        <span class="status" :class="selected.estado"><i></i><span x-text="selected.estado"></span></span>
-                        <template x-if="selected.cuenta">
-                            <div class="detail-balance"><small>Saldo pendiente</small><strong x-text="money(selected.cuenta.balance)"></strong><span x-text="`${selected.cuenta.partidas || 0} partidas`"></span></div>
-                        </template>
-                        <template x-if="!selected.cuenta"><div class="detail-balance"><small>Tarifa por partida</small><strong x-text="money(selected.tarifas?.partida)"></strong><span>Lista para iniciar</span></div></template>
-                        <div class="detail-actions">
-                            <template x-if="selected.cuenta"><a class="button primary" :href="`/cuentas/${selected.cuenta.id}`">Ver cuenta</a></template>
-                            <template x-if="!selected.cuenta"><form method="post" :action="`/mesas/${selected.id}/abrir`">@csrf<button class="button primary w-full">Abrir cuenta</button></form></template>
+
+                <aside class="sgi-side" x-show="selected" x-cloak aria-label="Detalle de mesa">
+                    <template x-if="selected">
+                        <div style="display:grid;gap:12px">
+                            <div class="sgi-side-head">
+                                <h2 x-text="selected.name"></h2>
+                                <button type="button" class="icon-button" aria-label="Cerrar detalle" @click="selected = null">×</button>
+                            </div>
+                            <div :class="selected.estado"><i class="sgi-dot"></i><span x-text="stateName(selected.estado, selected.tipo)"></span></div>
+                            <template x-if="selected.cuenta">
+                                <div class="sgi-amount">
+                                    <span>Saldo pendiente</span><strong x-text="money(selected.cuenta.balance)"></strong>
+                                    <span x-show="selected.tipo !== 'consumo'" x-text="`${selected.cuenta.partidas || 0} partidas`"></span>
+                                    <span x-show="selected.cuenta.timerStart">Cronómetro activo · consultar cuenta</span>
+                                </div>
+                            </template>
+                            <template x-if="!selected.cuenta && selected.tipo !== 'consumo'">
+                                <div class="sgi-amount">
+                                    <span>Tarifa por partida</span><strong x-text="money(selected.tarifas?.partida)"></strong>
+                                    <span x-show="selected.tarifas?.hora" x-text="`${money(selected.tarifas?.hora)} por hora`"></span>
+                                </div>
+                            </template>
+                            <template x-if="selected.cuenta">
+                                <a class="button primary" :href="`{{ url('/cuentas') }}/${selected.cuenta.id}`" x-text="selected.estado === 'por_cobrar' ? 'Ver cobro' : 'Ver cuenta'"></a>
+                            </template>
+                            <template x-if="!selected.cuenta && selected.estado === 'libre'">
+                                <form method="post" :action="`{{ url('/mesas') }}/${selected.id}/abrir`">@csrf<button type="submit" class="button primary w-full">Abrir cuenta</button></form>
+                            </template>
                         </div>
-                    </div>
-                </template>
-            </aside>
+                    </template>
+                </aside>
+            </div>
         </div>
-        <section class="floor-table-list panel" :class="{ 'is-grid': mode === 'grid' }" x-show="mode !== 'floor'" aria-label="Mesas">
-            <template x-for="table in visibleTables" :key="table.id">
-                <button class="list-row" @click="select(table)" :aria-label="`${table.name}, ${table.estado}${table.unplaced ? ', sin ubicación en el plano' : ''}`"><span class="list-status" :class="table.estado"></span><strong class="list-name"><span x-text="table.name"></span><small class="unplaced-label" x-show="table.unplaced">Sin ubicación</small></strong><span x-text="table.modalidad || (table.tipo === 'consumo' ? 'Zona social' : 'Billar')"></span><span x-text="table.estado"></span><span x-text="table.cuenta ? money(table.cuenta.balance) : money(table.tarifas?.partida)"></span></button>
-            </template>
-            <p class="empty" x-show="visibleTables.length === 0">No hay mesas para esta búsqueda.</p>
-        </section>
-    </main>
+    </section>
 </x-layout>

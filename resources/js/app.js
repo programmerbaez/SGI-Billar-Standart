@@ -484,7 +484,7 @@ Alpine.data('floorEditor', () => ({
     },
 }));
 
-import { planDimensions, automaticPlanDimensions, layoutBounds, tablePlacement, distributeTables, tablesForPlan } from './floor-geometry.js';
+import { planDimensions, automaticPlanDimensions, layoutBounds, renderedLayoutBounds, tablePlacement, distributeTables, tablesForCategory, tablesForPlan } from './floor-geometry.js';
 
 Alpine.data('floorPlan', () => ({
     tables: [],
@@ -503,16 +503,42 @@ Alpine.data('floorPlan', () => ({
     planRequestSequence: 0,
     activePlanId: null,
     geometry: { zones: [], elements: [], walls: [] },
-    get viewBox() {
+    get roomBounds() {
         const plan = this.plan || {};
-        const dimensions = planDimensions(plan);
-        const hasSavedGeometry = (this.geometry.zones || []).length || (this.geometry.elements || []).length || (this.geometry.walls || []).length;
-        if (hasSavedGeometry) {
-            const bounds = layoutBounds({ plan, ...this.geometry });
-            return `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`;
-        }
-        const dimensionsForTables = automaticPlanDimensions(this.mapTables, plan);
-        return `0 0 ${dimensionsForTables.width} ${dimensionsForTables.height}`;
+        return renderedLayoutBounds({
+            plan,
+            ...this.geometry,
+            tables: this.tables.filter(table => !table.unplaced),
+        });
+    },
+    get poolTables() {
+        return this.categoryTables(false);
+    },
+    get socialTables() {
+        return this.categoryTables(true);
+    },
+    get poolViewBox() {
+        return this.categoryViewBox(this.poolTables);
+    },
+    get socialViewBox() {
+        return this.categoryViewBox(this.socialTables);
+    },
+    categoryTables(social) {
+        return tablesForCategory(this.tables, this.geometry.elements || [], this.plan, social);
+    },
+    categoryViewBox(tables) {
+        const mesaIds = new Set(tables.map(table => table.id));
+        const bounds = renderedLayoutBounds({
+            plan: this.plan,
+            ...this.geometry,
+            elements: (this.geometry.elements || []).filter(element => !element.mesa_id || mesaIds.has(Number(element.mesa_id))),
+            tables: tables.filter(table => !table.unplaced),
+        });
+        return `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`;
+    },
+    get viewBox() {
+        const bounds = this.roomBounds;
+        return `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`;
     },
     get visibleTables() {
         const query = this.query.trim().toLocaleLowerCase('es-CO');

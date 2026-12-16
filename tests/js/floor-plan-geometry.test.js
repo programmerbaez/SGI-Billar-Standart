@@ -1,18 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planDimensions, layoutBounds, tablePlacement, distributeTables, tablesForPlan, automaticPlanDimensions } from '../../resources/js/floor-geometry.js';
+import { planDimensions, layoutBounds, renderedLayoutBounds, tablePlacement, distributeTables, tablesForCategory, tablesForPlan, automaticPlanDimensions } from '../../resources/js/floor-geometry.js';
 
 test('empty and invalid plans fall back to safe full-plan dimensions', () => {
     assert.deepEqual(planDimensions({ width: 0, height: -2 }), { width: 800, height: 520 });
     assert.deepEqual(layoutBounds({ plan: { width: 100, height: 50 } }), { x: 0, y: 0, width: 100, height: 50 });
 });
 
+test('saved layout bounds always include full plan dimensions and rotated assigned geometry', () => {
+    assert.deepEqual(layoutBounds({
+        plan: { width: 100, height: 80 },
+        elements: [{ x: 120, y: 20, width: 40, height: 20, rotation: 45 }],
+    }), { x: 0, y: 0, width: 161.21320343559643, height: 80 });
+});
+
+test('rendered bounds include every assigned center-origin table beyond saved geometry', () => {
+    const bounds = renderedLayoutBounds({
+        plan: { width: 100, height: 80 },
+        elements: [{ x: 10, y: 10, width: 20, height: 20 }],
+        tables: [
+            { x: 240, y: 120, width: 100, height: 40, rotation: 90 },
+            { x: 30, y: 30, width: 20, height: 20, rotation: 0 },
+        ],
+    });
+    assert.deepEqual(bounds, { x: 0, y: 0, width: 260, height: 170 });
+});
+
 test('layout bounds rotate center-origin labels with their element', () => {
     const bounds = layoutBounds({ plan: { width: 100, height: 100 }, elements: [{ x: 10, y: 10, width: 20, height: 10, rotation: 90, label: 'Mesa', label_x: 0, label_y: 20, label_width: 30, label_height: 10 }] });
     assert.ok(Math.abs(bounds.x + 5) < 1e-9);
     assert.ok(Math.abs(bounds.y) < 1e-9);
-    assert.equal(bounds.width, 30);
-    assert.equal(bounds.height, 30);
+    assert.equal(bounds.width, 105);
+    assert.equal(bounds.height, 100);
 });
 
 test('element top-left is converted to a rendered table center while preserving dimensions and rotation', () => {
@@ -37,6 +56,38 @@ test('fallback distribution places many tables at unique bounded positions deter
         assert.ok(table.x + table.width / 2 <= bounds.width);
         assert.ok(table.y + table.height / 2 <= bounds.height);
     }
+});
+
+test('automatic distributions are independent by category and preserve IDs', () => {
+    const tables = [
+        { id: 1, tipo: 'consumo', width: 100, height: 70 },
+        { id: 2, tipo: 'billar', width: 100, height: 70 },
+        { id: 3, tipo: 'consumo', width: 100, height: 70 },
+        { id: 4, tipo: 'billar', width: 100, height: 70 },
+    ];
+    const plan = { width: 800, height: 520 };
+    const pool = distributeTables(tables.filter(table => table.tipo !== 'consumo'), plan);
+    const social = distributeTables(tables.filter(table => table.tipo === 'consumo'), plan);
+    assert.deepEqual(pool.map(table => table.id), [2, 4]);
+    assert.deepEqual(social.map(table => table.id), [1, 3]);
+    assert.deepEqual(pool.map(({ x, y }) => [x, y]), social.map(({ x, y }) => [x, y]));
+    for (const group of [pool, social]) {
+        assert.equal(group.some(table => table.unplaced), false);
+        assert.notDeepEqual(group[0] && [group[0].x, group[0].y], group[1] && [group[1].x, group[1].y]);
+    }
+});
+
+test('category placement ignores generated API coordinates but preserves saved table geometry', () => {
+    const tables = [
+        { id: 1, tipo: 'billar', x: 80, y: 80, width: 180, height: 120, layout: { x: 80, y: 80 } },
+        { id: 2, tipo: 'billar', x: 260, y: 80, width: 180, height: 120, layout: { x: 260, y: 80 } },
+    ];
+    const savedElement = { mesa_id: 1, x: 100, y: 120, width: 180, height: 120, rotation: 25 };
+    const placed = tablesForCategory(tables, [savedElement], { width: 800, height: 520 }, false);
+
+    assert.deepEqual(placed[0], { ...tables[0], x: 190, y: 180, rotation: 25, layout: savedElement, unplaced: false });
+    assert.equal(placed[1].unplaced, undefined);
+    assert.notDeepEqual([placed[1].x, placed[1].y], [tables[1].x, tables[1].y]);
 });
 
 test('automatic logical bounds expand with table quantity and distributions remain fitted', () => {
