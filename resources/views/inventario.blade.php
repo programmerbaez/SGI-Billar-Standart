@@ -1,6 +1,6 @@
 <x-layout titulo="Inventario">
     @php($cop = \App\OperacionCaja::cop(...))
-    <header class="page-head"><div><h1>Inventario</h1></div></header>
+    <header class="page-head"><div><p class="eyebrow">Productos y existencias</p><h1>Inventario</h1></div></header>
     <section class="panel section mb-5">
         <details open><summary class="summary-title">Crear producto</summary>
             <form class="grid gap-3 pt-4" method="post" action="{{ route('productos.crear') }}">
@@ -11,6 +11,13 @@
     </section>
     <section class="panel section mb-5">
         <h2 class="section-title"><x-icon name="inventario"/> Productos</h2>
+        <form method="get" action="{{ route('inventario') }}" class="inventory-filters">
+            <label>Buscar producto<input type="search" name="busqueda" value="{{ request('busqueda') }}" placeholder="Nombre del producto"></label>
+            <label>Categoría<select name="categoria"><option value="">Todas</option>@foreach(\App\Models\Producto::CATEGORIAS as $categoria)<option value="{{ $categoria }}" @selected(request('categoria') === $categoria)>{{ $categoria }}</option>@endforeach</select></label>
+            <label>Estado<select name="estado">@foreach(['all'=>'Todos','activo'=>'Activo','archivado'=>'Archivado','agotado'=>'Agotado','bajo'=>'Stock bajo'] as $key=>$label)<option value="{{ $key }}" @selected(request('estado', 'all') === $key)>{{ $label }}</option>@endforeach</select></label>
+            @if($producto)<input type="hidden" name="producto" value="{{ $producto->id }}">@endif
+            <button class="button secondary">Filtrar productos</button>
+        </form>
         @forelse($productos as $item)
             <article class="admin-row">
                 <div class="admin-row-title">
@@ -52,6 +59,13 @@
             <h2>Kardex{{ $producto ? ' · '.$producto->nombre : '' }}</h2>
             @if($producto)<a class="back" href="{{ route('inventario') }}#kardex">Ver todos los productos</a>@endif
         </div>
+        <form method="get" action="{{ route('inventario') }}" class="inventory-filters movement-filters">
+            @if($producto)<input type="hidden" name="producto" value="{{ $producto->id }}">@endif
+            <label>Tipo de movimiento<select name="tipo_movimiento"><option value="">Todos</option>@foreach(['entrada'=>'Compra','merma'=>'Merma / rotura','ajuste'=>'Ajuste'] as $key=>$label)<option value="{{ $key }}" @selected(request('tipo_movimiento') === $key)>{{ $label }}</option>@endforeach</select></label>
+            <label>Desde<input type="date" name="desde" value="{{ request('desde') }}"></label>
+            <label>Hasta<input type="date" name="hasta" value="{{ request('hasta') }}"></label>
+            <button class="button secondary">Filtrar movimientos</button>
+        </form>
         <div class="table-wrap">
             <table><thead><tr><th>Fecha</th><th>Producto</th><th>Movimiento</th><th>Cantidad</th><th>Saldo</th><th>Costo</th><th>Proveedor / motivo</th><th>Registró</th></tr></thead>
                 <tbody>

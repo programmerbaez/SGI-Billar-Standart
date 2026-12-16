@@ -608,6 +608,8 @@ document.addEventListener('submit', async event => {
     event.preventDefault();
     if (formulariosEnviando.has(form)) return;
     const data = new FormData(form, event.submitter);
+    const isPayment = new URL(form.action, location.href).pathname.endsWith('/pagar');
+    if (isPayment && form.dataset.paymentNeedsCheck === 'true') return;
     if (!data.has('_token')) {
         const token = form.querySelector('input[name="_token"]')?.value
             || document.querySelector('meta[name="csrf-token"]')?.content;
@@ -623,6 +625,7 @@ document.addEventListener('submit', async event => {
     const focoId = foco?.id;
     const focoName = foco?.name;
     const scrollX = window.scrollX, scrollY = window.scrollY;
+    let paymentNeedsCheck = false;
     try {
         const response = await fetch(form.action, {
             method: 'POST', body: data, credentials: 'same-origin',
@@ -635,6 +638,10 @@ document.addEventListener('submit', async event => {
         }
         const texto = await response.text();
         if (!response.ok) {
+            if (isPayment) {
+                paymentNeedsCheck = true;
+                throw new Error('No se pudo confirmar la respuesta del pago. Actualiza la cuenta y verifica el saldo antes de volver a intentarlo.');
+            }
             const paginaError = new DOMParser().parseFromString(texto, 'text/html');
             const mensaje = paginaError.querySelector('.alert-danger, .invalid-feedback, [role="alert"]')?.textContent?.trim();
             throw new Error(mensaje || (response.status === 419
@@ -682,6 +689,27 @@ document.addEventListener('submit', async event => {
         nuevoFoco?.focus({ preventScroll: true });
         if (document.querySelector('.floor-page')) Alpine.$data(document.querySelector('.floor-page')).refresh();
     } catch (error) {
+        if (isPayment) {
+            paymentNeedsCheck = true;
+            form.dataset.paymentNeedsCheck = 'true';
+            document.querySelector('[data-error-red]')?.remove();
+            const aviso = document.createElement('p');
+            aviso.className = 'notice error';
+            aviso.dataset.errorRed = '';
+            aviso.setAttribute('role', 'alert');
+            aviso.tabIndex = -1;
+            aviso.textContent = error instanceof TypeError
+                ? 'Se perdió la conexión y no se puede confirmar si el pago fue registrado. Actualiza la cuenta y verifica el saldo antes de volver a intentarlo.'
+                : error.message;
+            const actualizar = document.createElement('a');
+            actualizar.className = 'button secondary';
+            actualizar.href = location.href;
+            actualizar.textContent = 'Actualizar cuenta';
+            aviso.append(actualizar);
+            document.querySelector('#contenido')?.prepend(aviso);
+            aviso.focus();
+            return;
+        }
         document.querySelector('[data-error-red]')?.remove();
         const aviso = document.createElement('p');
         aviso.className = 'notice error';
@@ -693,7 +721,9 @@ document.addEventListener('submit', async event => {
         aviso.focus?.();
     } finally {
         formulariosEnviando.delete(form);
-        controles.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
+        if (!paymentNeedsCheck) {
+            controles.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
+        }
     }
 });
 

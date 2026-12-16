@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Anulacion;
 use App\Models\Cuenta;
 use App\Models\Factura;
 use App\Models\Mesa;
+use App\Models\MovimientoInventario;
+use App\Models\Pago;
 use App\Models\Producto;
 use App\Models\Turno;
 use App\Models\User;
@@ -216,5 +219,116 @@ class OperacionBillarTest extends TestCase
         $this->assertNotNull($turno->fresh()->fecha_cierre);
         $this->assertSame(45000, $turno->fresh()->esperado['efectivo']);
         $this->get(route('caja'))->assertOk()->assertSee('$ -200 COP');
+    }
+
+    public function test_tendencia_financiera_usa_fecha_de_factura_y_excluye_detalles_anulados(): void
+    {
+        $this->freezeTime();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cuenta = Cuenta::factory()->create();
+        $mesa = $cuenta->mesa;
+        $vigenteBillar = $cuenta->detalles()->create([
+            'tipo_item' => 'partida', 'mesa_id' => $mesa->id, 'descripcion' => 'Partida vigente',
+            'cantidad' => 2, 'precio_unitario' => 1000, 'subtotal' => 2000, 'user_id' => $admin->id,
+        ]);
+        $cuenta->detalles()->create([
+            'tipo_item' => 'producto', 'mesa_id' => $mesa->id, 'descripcion' => 'Producto vigente',
+            'cantidad' => 1, 'precio_unitario' => 3000, 'subtotal' => 3000, 'user_id' => $admin->id,
+            'producto_id' => Producto::factory(['nombre' => 'Producto financiero'])->create()->id, 'costo_unitario' => 1500,
+        ]);
+        $cuenta->detalles()->create([
+            'tipo_item' => 'partida', 'mesa_id' => $mesa->id, 'descripcion' => 'Partida anulada',
+            'cantidad' => 1, 'precio_unitario' => 9000, 'subtotal' => 9000, 'user_id' => $admin->id,
+            'anulado_en' => now(),
+        ]);
+        $cuenta->detalles()->create([
+            'tipo_item' => 'partida', 'mesa_id' => $mesa->id, 'descripcion' => 'Partida rankeable',
+            'cantidad' => 1, 'precio_unitario' => 1000, 'subtotal' => 1000, 'user_id' => $admin->id,
+        ]);
+        $cuenta->detalles()->create([
+            'tipo_item' => 'producto', 'mesa_id' => $mesa->id, 'descripcion' => 'Producto rankeable',
+            'cantidad' => 1, 'precio_unitario' => 3000, 'subtotal' => 3000, 'user_id' => $admin->id,
+            'producto_id' => Producto::factory(['nombre' => 'Producto rango'])->create()->id, 'costo_unitario' => 1000,
+        ]);
+        $cuenta->update(['estado' => 'pagada']);
+        $factura = Factura::factory()->create(['cuenta_id' => $cuenta->id, 'created_at' => now()->subDay()]);
+        $invoiceDayStart = now()->subDay()->startOfDay();
+        $invoiceDayEnd = now()->subDay()->endOfDay();
+        $factura->created_at = $invoiceDayStart->copy()->addHours(10);
+        $factura->save();
+        $this->travel(2)->days();
+        $vigenteBillar->created_at = now();
+        $vigenteBillar->save();
+        $cuenta->detalles()->where('descripcion', 'Partida rankeable')->update(['created_at' => now()]);
+        $cuenta->detalles()->where('descripcion', 'Producto rankeable')->update(['created_at' => now()]);
+        $turno = Turno::factory()->create();
+        Pago::factory()->create([
+            'cuenta_id' => $cuenta->id, 'turno_id' => $turno->id, 'user_id' => $admin->id,
+            'medios' => ['efectivo' => 1000], 'total' => 1000,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('finanzas', ['periodo' => 'rango', 'desde' => $invoiceDayStart->toDateString(), 'hasta' => $invoiceDayEnd->toDateString()]))->assertOk();
+        $response->assertViewHas('tendencia', function ($tendencia) {
+            return $tendencia->count() === 1
+                && (int) $tendencia[0]->billar === 3000
+                && (int) $tendencia[0]->bar === 6000;
+        });
+    }
+
+    public function test_inventario_filtra_productos_kardex_y_conserva_filtros_en_paginacion(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $producto = Producto::factory()->create(['nombre' => 'Cerveza filtro', 'categoria' => 'Cervezas', 'activo' => true, 'stock_actual' => 3, 'stock_minimo' => 3]);
+        Producto::factory()->create(['nombre' => 'Archivado distinto', 'categoria' => 'Licores', 'activo' => false]);
+        $movimiento = MovimientoInventario::factory()->create([
+            'producto_id' => $producto->id, 'user_id' => $admin->id, 'tipo' => 'entrada', 'created_at' => '2026-12-15 12:00:00',
+        ]);
+        MovimientoInventario::factory()->create([
+            'user_id' => $admin->id, 'tipo' => 'merma', 'created_at' => '2026-12-16 12:00:00',
+        ]);
+        $params = [
+            'categoria' => 'Cervezas', 'estado' => 'bajo', 'busqueda' => 'Cerveza',
+            'producto' => $producto->id, 'tipo_movimiento' => 'entrada', 'desde' => '2026-12-15', 'hasta' => '2026-12-15',
+        ];
+
+        $response = $this->actingAs($admin)->get(route('inventario', $params))->assertOk();
+        $response->assertViewHas('productos', fn ($productos) => $productos->total() === 1 && $productos->first()->is($producto));
+        $response->assertViewHas('movimientos', fn ($movimientos) => $movimientos->total() === 1 && $movimientos->first()->is($movimiento));
+        $this->get(route('inventario', $params + ['productos' => 2, 'kardex' => 2]))
+            ->assertOk()->assertSee('categoria=Cervezas')->assertSee('tipo_movimiento=entrada');
+        $this->get(route('inventario', ['estado' => 'invalid']))->assertSessionHasErrors('estado');
+    }
+
+    public function test_gestion_filtra_solo_auditoria_y_entrega_tab_validada(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cuenta = Cuenta::factory()->create();
+        $cuenta->update(['estado' => 'anulada']);
+        $detalle = $cuenta->detalles()->create([
+            'tipo_item' => 'partida', 'mesa_id' => $cuenta->mesa_id, 'descripcion' => 'Detalle',
+            'cantidad' => 1, 'precio_unitario' => 1000, 'subtotal' => 1000, 'user_id' => $admin->id,
+        ]);
+        $anulacion = Anulacion::create([
+            'cuenta_id' => $cuenta->id, 'detalle_cuenta_id' => $detalle->id, 'detalle_descripcion' => 'Detalle',
+            'monto' => 1000, 'user_id' => $admin->id, 'motivo' => 'Cliente canceló pedido',
+        ]);
+        $anulacion->created_at = now()->subDay();
+        $anulacion->save();
+        $otraAnulacion = Anulacion::create([
+            'cuenta_id' => $cuenta->id, 'detalle_cuenta_id' => $detalle->id, 'detalle_descripcion' => 'Detalle',
+            'monto' => 1000, 'user_id' => $admin->id, 'motivo' => 'Otro motivo',
+        ]);
+        $otraAnulacion->created_at = now();
+        $otraAnulacion->save();
+
+        $response = $this->actingAs($admin)->get(route('gestion', [
+            'tab' => 'auditoria', 'desde' => now()->subDay()->toDateString(), 'hasta' => now()->subDay()->toDateString(), 'busqueda' => 'Cliente',
+        ]))->assertOk();
+        $response->assertViewHas('tab', 'auditoria');
+        $response->assertViewHas('anulaciones', fn ($anulaciones) => $anulaciones->total() === 1 && $anulaciones->first()->is($anulacion));
+        $response->assertViewHas('mesas', fn ($mesas) => $mesas->isNotEmpty());
+        $response->assertViewHas('usuarios', fn ($usuarios) => $usuarios->contains('id', $admin->id));
+        $this->get(route('gestion', ['tab' => 'invalida']))->assertSessionHasErrors('tab');
+        $this->actingAs(User::factory()->create(['role' => 'mesero']))->get(route('gestion', ['tab' => 'auditoria']))->assertForbidden();
     }
 }

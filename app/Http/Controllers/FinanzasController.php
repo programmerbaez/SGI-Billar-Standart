@@ -37,6 +37,8 @@ class FinanzasController extends Controller
         $ventas = DetalleCuenta::query()
             ->join('facturas', 'facturas.cuenta_id', '=', 'detalle_cuentas.cuenta_id')
             ->whereBetween('facturas.created_at', $horas)->whereNull('anulado_en');
+        $tendencia = (clone $ventas)->selectRaw("DATE(facturas.created_at) AS fecha, COALESCE(SUM(CASE WHEN tipo_item IN ('tiempo', 'partida') THEN detalle_cuentas.subtotal ELSE 0 END), 0) AS billar, COALESCE(SUM(CASE WHEN tipo_item = 'producto' THEN detalle_cuentas.subtotal ELSE 0 END), 0) AS bar")
+            ->groupByRaw('DATE(facturas.created_at)')->orderByRaw('DATE(facturas.created_at)')->get();
         $billar = (clone $ventas)->whereIn('tipo_item', ['tiempo', 'partida'])->sum('detalle_cuentas.subtotal');
         $bar = (clone $ventas)->where('tipo_item', 'producto');
         $totalesBar = (clone $bar)->selectRaw('COALESCE(SUM(detalle_cuentas.subtotal), 0) AS bar, COALESCE(SUM(cantidad * costo_unitario), 0) AS costo')->first();
@@ -53,7 +55,7 @@ class FinanzasController extends Controller
         $recaudo = OperacionCaja::recaudo(Pago::whereBetween('created_at', $horas)->cursor());
         $facturas = Factura::whereBetween('created_at', $horas)->latest('id')->paginate(15, pageName: 'facturas')->withQueryString();
 
-        return view('finanzas', compact('periodo', 'fechas', 'billar', 'totalesBar', 'vendidos', 'margenes', 'mesas', 'totalGastos', 'listaGastos', 'recaudo', 'facturas'));
+        return view('finanzas', compact('periodo', 'fechas', 'tendencia', 'billar', 'totalesBar', 'vendidos', 'margenes', 'mesas', 'totalGastos', 'listaGastos', 'recaudo', 'facturas'));
     }
 
     public function gasto(Request $request): RedirectResponse

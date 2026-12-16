@@ -44,6 +44,10 @@ El panel financiero reconoce ventas y costo de mercancía en la fecha de la fact
 
 La factura final se imprime como comprobante interno del POS. El sistema funciona con registro manual de los medios de pago.
 
+## Consultas y operación rápida
+
+Finanzas permite consultar por periodo (`hoy`, `semana`, `mes` o rango de fechas); la tendencia diaria se agrupa por fecha de factura y excluye detalles anulados. Inventario admite filtros de categoría, estado, texto, producto, tipo de movimiento y fechas para el kardex. Gestión permite filtrar la auditoría por fechas y motivo. Los filtros viajan en la URL y se conservan al paginar. Los formularios rápidos del POS evitan envíos duplicados; ante una respuesta incierta de cobro, actualiza la cuenta y verifica el saldo antes de reintentar.
+
 ## Pruebas
 
 ```sh

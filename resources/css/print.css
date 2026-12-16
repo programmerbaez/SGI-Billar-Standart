@@ -1,0 +1,14 @@
+@page { margin: 0; }
+
+@media print {
+    html, body { width: 100%; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
+    body * { visibility: hidden !important; }
+    .receipt-page, .receipt-page * { visibility: visible !important; }
+    .receipt-page { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
+    .receipt-actions, .sidebar, .topbar, .nav, button, a.button { display: none !important; }
+    .receipt { width: 80mm !important; max-width: 100% !important; margin: 0 auto !important; padding: 2mm !important; border: 0 !important; background: #fff !important; color: #000 !important; box-shadow: none !important; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .receipt-58 { width: 58mm !important; }
+    .receipt * { background: transparent !important; color: #000 !important; border-color: #555 !important; }
+    .receipt .icon { color: #000 !important; }
+    .ticket-item, .ticket-row, .receipt section { break-inside: avoid; }
+}

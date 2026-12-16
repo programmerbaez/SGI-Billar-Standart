@@ -15,10 +15,29 @@ class InventarioController extends Controller
 {
     public function index(Request $request): View
     {
-        $productos = Producto::orderByDesc('activo')->orderBy('nombre')->paginate(20, pageName: 'productos')->withQueryString();
-        $producto = $request->filled('producto') ? Producto::findOrFail($request->integer('producto')) : null;
+        $datos = $request->validate([
+            'categoria' => ['nullable', Rule::in(Producto::CATEGORIAS)],
+            'estado' => ['nullable', Rule::in(['all', 'activo', 'archivado', 'agotado', 'bajo'])],
+            'busqueda' => 'nullable|string|max:120',
+            'producto' => 'nullable|integer|min:1|exists:productos,id',
+            'tipo_movimiento' => ['nullable', Rule::in(['entrada', 'merma', 'ajuste'])],
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => 'nullable|date_format:Y-m-d|after_or_equal:desde',
+        ]);
+        $producto = isset($datos['producto']) ? Producto::findOrFail($datos['producto']) : null;
+        $productos = Producto::query()
+            ->when(! empty($datos['categoria']), fn ($query) => $query->where('categoria', $datos['categoria']))
+            ->when(($datos['estado'] ?? 'all') === 'activo', fn ($query) => $query->where('activo', true))
+            ->when(($datos['estado'] ?? null) === 'archivado', fn ($query) => $query->where('activo', false))
+            ->when(($datos['estado'] ?? null) === 'agotado', fn ($query) => $query->where('stock_actual', 0))
+            ->when(($datos['estado'] ?? null) === 'bajo', fn ($query) => $query->whereColumn('stock_actual', '<=', 'stock_minimo')->where('stock_actual', '>', 0))
+            ->when(! empty($datos['busqueda']), fn ($query) => $query->where('nombre', 'like', '%'.$datos['busqueda'].'%'))
+            ->orderByDesc('activo')->orderBy('nombre')->paginate(20, pageName: 'productos')->withQueryString();
         $movimientos = MovimientoInventario::with(['producto', 'usuario'])
             ->when($producto, fn ($query) => $query->whereBelongsTo($producto, 'producto'))
+            ->when(! empty($datos['tipo_movimiento']), fn ($query) => $query->where('tipo', $datos['tipo_movimiento']))
+            ->when(! empty($datos['desde']), fn ($query) => $query->whereDate('created_at', '>=', $datos['desde']))
+            ->when(! empty($datos['hasta']), fn ($query) => $query->whereDate('created_at', '<=', $datos['hasta']))
             ->latest('id')->paginate(25, pageName: 'kardex')->withQueryString();
 
         return view('inventario', compact('productos', 'movimientos', 'producto'));

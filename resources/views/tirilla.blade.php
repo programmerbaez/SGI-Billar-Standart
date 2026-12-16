@@ -17,6 +17,7 @@
         </header>
         <article class="receipt" :class="ancho === '58' ? 'receipt-58' : 'receipt-80'">
             <header><x-icon name="marca"/><h1>SGI Billar</h1><b>{{ $factura ? 'Factura final '.$factura->numero_factura : 'Pre-cuenta #'.$cuenta->id }}</b>
+                <small class="receipt-notice">Comprobante interno · No es documento fiscal</small>
                 <div>{{ $factura?->mesa_nombre ?? $cuenta->mesa->nombre }}</div>
                 <div>{{ ($factura?->created_at ?? now())->format('d/m/Y H:i:s') }}</div>
             </header>

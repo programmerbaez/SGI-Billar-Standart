@@ -86,8 +86,17 @@
                 </section>
             @endif
             @if($cobrable)
-                <section class="panel section" x-data="cobro({{ $total }}, {{ $abonado }}, {{ $cuenta->pagos->count() }}, @js($cuenta->division), {{ $cuenta->partes ?? 0 }})">
-                    <h2 class="section-title"><x-icon name="caja"/> Cobrar cuenta</h2>
+                <section class="panel section checkout-panel" aria-labelledby="checkout-title" x-data="cobro({{ $total }}, {{ $abonado }}, {{ $cuenta->pagos->count() }}, @js($cuenta->division), {{ $cuenta->partes ?? 0 }})">
+                    <div class="checkout-heading">
+                        <div><p class="eyebrow">Paso final · Cuenta #{{ $cuenta->id }}</p><h2 id="checkout-title" class="section-title"><x-icon name="caja"/> Cobrar cuenta</h2></div>
+                        <span class="status por_cobrar"><i></i>{{ $cuenta->mesa->nombre }}</span>
+                    </div>
+                    <div class="checkout-summary" aria-label="Resumen de cuenta">
+                        <div><span>Total original</span><strong>{{ $cop($total) }}</strong></div>
+                        <div><span>Abonos</span><strong>{{ $cop($abonado) }}</strong></div>
+                        <div class="checkout-balance"><span>Saldo pendiente</span><strong>{{ $cop($total - $abonado) }}</strong></div>
+                        <div><span>Esta operación</span><strong x-text="cop(importe)"></strong></div>
+                    </div>
                     <form method="post" action="{{ route('cuentas.pagar', $cuenta) }}" class="grid gap-4" data-rapido>
                         @csrf
                         <input type="hidden" name="operacion" value="{{ \Illuminate\Support\Str::uuid() }}">
@@ -105,22 +114,32 @@
                             @endforeach
                             <template x-for="item in (modo === 'items' ? seleccionado : [])" :key="item"><input type="hidden" name="items[]" :value="item.split(':')[0]"></template>
                         </fieldset>
-                        <label>Método de pago<select x-model="medio" @change="manual = medio === 'mixto'; recibido = ''">
-                            @foreach($medios as $clave => $texto)<option value="{{ $clave }}">{{ $texto }}</option>@endforeach
-                            <option value="mixto">Pago mixto</option>
-                        </select></label>
-                        <div class="grid grid-cols-2 gap-3" x-show="manual" x-cloak>
+                        <fieldset class="payment-methods">
+                            <legend>Medio de pago</legend>
+                            <div class="payment-method-grid" role="group" aria-label="Seleccionar medio de pago">
+                                @foreach($medios as $clave => $texto)
+                                    <button type="button" class="payment-method" :class="medio === @js($clave) && !manual ? 'is-selected' : ''" :aria-pressed="medio === @js($clave) && !manual" @click="medio = @js($clave); manual = false; recibido = ''">{{ $texto }}</button>
+                                @endforeach
+                                <button type="button" class="payment-method" :class="manual ? 'is-selected' : ''" :aria-pressed="manual" @click="medio = 'mixto'; manual = true; recibido = ''">Combinar medios</button>
+                            </div>
+                        </fieldset>
+                        <fieldset class="payment-manual" x-show="manual" x-cloak>
+                            <legend>Importes por medio</legend>
+                            <div class="grid grid-cols-2 gap-3">
                             @foreach($medios as $clave => $texto)
-                                <label>{{ $texto }}<input type="number" min="0" x-model.number="{{ $clave }}" :disabled="!manual"></label>
+                                <label>{{ $texto }}<input type="number" min="0" step="1" inputmode="numeric" x-model.number="{{ $clave }}" :disabled="!manual"></label>
                             @endforeach
-                        </div>
+                            </div>
+                        </fieldset>
                         @foreach($medios as $clave => $texto)
                             <input type="hidden" name="medios[{{ $clave }}]" :value="monto('{{ $clave }}')">
                         @endforeach
-                        <label x-show="efectivoFinal > 0" x-cloak>Efectivo recibido<input type="number" min="0" name="recibido" x-model="recibido" :disabled="!efectivoFinal" :placeholder="efectivoFinal"></label>
-                        <div class="total-line"><span>A cobrar</span><strong x-text="cop(importe)"></strong></div>
-                        <div class="flex justify-between muted" x-show="efectivoFinal" x-cloak><span>Cambio</span><b x-text="cop(cambio)"></b></div>
-                        <button class="button primary justify-center" :disabled="importe <= 0">Registrar pago</button>
+                        <div class="cash-preview" x-show="efectivoFinal > 0" x-cloak>
+                            <label>Efectivo recibido<input type="number" min="0" name="recibido" x-model="recibido" :disabled="!efectivoFinal" :placeholder="efectivoFinal"></label>
+                            <div class="cash-change"><span>Cambio estimado</span><strong x-text="cop(cambio)"></strong></div>
+                            <p class="muted">Vista previa; el valor final se confirma al registrar el pago.</p>
+                        </div>
+                        <button class="button primary checkout-submit" :disabled="importe <= 0">Registrar pago · <span x-text="cop(importe)"></span></button>
                     </form>
                 </section>
             @endif

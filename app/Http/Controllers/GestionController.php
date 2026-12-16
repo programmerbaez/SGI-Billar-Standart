@@ -15,12 +15,25 @@ use Illuminate\View\View;
 
 class GestionController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $datos = $request->validate([
+            'tab' => ['nullable', Rule::in(['mesas', 'planos', 'usuarios', 'auditoria'])],
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => 'nullable|date_format:Y-m-d|after_or_equal:desde',
+            'busqueda' => 'nullable|string|max:120',
+        ]);
+        $anulaciones = Anulacion::with('usuario')
+            ->when(! empty($datos['desde']), fn ($query) => $query->whereDate('created_at', '>=', $datos['desde']))
+            ->when(! empty($datos['hasta']), fn ($query) => $query->whereDate('created_at', '<=', $datos['hasta']))
+            ->when(! empty($datos['busqueda']), fn ($query) => $query->where('motivo', 'like', '%'.$datos['busqueda'].'%'))
+            ->latest('id')->paginate(20)->withQueryString();
+
         return view('gestion', [
+            'tab' => $datos['tab'] ?? 'mesas',
             'mesas' => Mesa::orderBy('id')->get(),
             'usuarios' => User::orderBy('name')->get(),
-            'anulaciones' => Anulacion::with('usuario')->latest('id')->paginate(20),
+            'anulaciones' => $anulaciones,
         ]);
     }
 
