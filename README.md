@@ -26,6 +26,12 @@ Abre [sgi-billar.test](http://sgi-billar.test). SQLite se guarda en `database/da
 
 Cambia las contraseñas de demostración desde **Gestión** antes de operar con datos reales.
 
+## Planos
+
+Antes de actualizar una instalación existente, realiza copia: detén la aplicación y copia `database/database.sqlite` a una ubicación segura, o ejecuta `sqlite3 database/database.sqlite ".backup 'database/database.backup.sqlite'"`. Verifica que la copia existe antes de migrar. Ejecuta `php artisan migrate`; no uses `migrate:fresh` en una base operativa. La migración agrega tablas de planos y copia las mesas existentes, ordenadas por ID, al plano principal. Las posiciones se asignan por filas y se expanden en altura cuando se supera el ancho; no modifica ni elimina datos comerciales. Revertir esta migración elimina únicamente las tablas de planos.
+
+La API de administración usa `GET /admin/planos/{plano}` y `PUT /admin/planos/{plano}` (solo admin). El PUT guarda una instantánea completa `{version, plan:{name,width,height,active}, zones:[...], elements:[...]}`; zonas nuevas usan `client_key` y elementos pueden apuntar con `zone_key`. Se persiste en transacción; responde `{data:{version}}` o HTTP 409 `{message,version}` sin cambios si la versión está desactualizada. `GET /planos/operativo` expone el plano activo a admin/mesero. La vista administrativa está en `planos.editor`; alta, activación y traslado usan `planos.create`, `planos.activate` y `planos.move-mesa`.
+
 ## Operación
 
 1. El administrador abre un turno desde **Caja** y registra la base de efectivo.

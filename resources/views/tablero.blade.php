@@ -26,7 +26,7 @@
             ];
         });
     @endphp
-    <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}">
+    <main class="floor-page" x-data="floorPlan" data-tables='@json($floorTables)' data-endpoint="{{ url('/tablero/datos') }}" data-operational-url="{{ route('planos.operativo') }}">
         <header class="page-head">
             <div><p class="eyebrow">Sala · En vivo</p><h1>Plano de mesas</h1></div>
             <div class="floor-live"><span></span> Sala abierta <span class="date">{{ now()->translatedFormat('j \\d\\e F, Y') }}</span></div>

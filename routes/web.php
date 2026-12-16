@@ -6,6 +6,7 @@ use App\Http\Controllers\FinanzasController;
 use App\Http\Controllers\GestionController;
 use App\Http\Controllers\InventarioController;
 use App\Http\Controllers\MesaController;
+use App\Http\Controllers\PlanoController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'portada')->name('portada');
@@ -17,6 +18,7 @@ Route::middleware('guest')->group(function () {
 Route::post('/salir', [AccesoController::class, 'salir'])->middleware('auth')->name('salir');
 
 Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
+    Route::get('/planos/operativo', [PlanoController::class, 'operativo'])->name('planos.operativo');
     Route::get('/tablero', [MesaController::class, 'index'])->name('tablero');
     Route::get('/tablero/datos', [MesaController::class, 'datos'])->name('tablero.datos');
     Route::post('/mesas/{mesa}/abrir', [MesaController::class, 'abrir'])->name('mesas.abrir');
@@ -31,6 +33,12 @@ Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
 });
 
 Route::prefix('admin')->middleware(['auth', 'rol:admin'])->group(function () {
+    Route::get('/planos/editor/{plano?}', [PlanoController::class, 'editor'])->name('planos.editor');
+    Route::post('/planos', [PlanoController::class, 'create'])->name('planos.create');
+    Route::post('/planos/{plano}/activar', [PlanoController::class, 'activate'])->name('planos.activate');
+    Route::post('/planos/{plano}/mover-mesa', [PlanoController::class, 'moveMesa'])->name('planos.move-mesa');
+    Route::get('/planos/{plano}', [PlanoController::class, 'show'])->name('planos.show');
+    Route::put('/planos/{plano}', [PlanoController::class, 'update'])->name('planos.update');
     Route::post('/detalles/{detalle}/anular', [MesaController::class, 'anular'])->name('detalles.anular');
     Route::post('/cuentas/{cuenta}/cancelar', [MesaController::class, 'cancelar'])->name('cuentas.cancelar');
     Route::get('/inventario', [InventarioController::class, 'index'])->name('inventario');

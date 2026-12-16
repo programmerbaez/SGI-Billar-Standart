@@ -46,6 +46,347 @@ Alpine.data('reloj', (inicio, tarifa) => ({
     get estimado() { return this.inicio ? Math.round(Math.max(1, Math.ceil(this.segundos / 60)) * this.tarifa / 60) : 0; },
 }));
 
+Alpine.data('floorEditor', () => ({
+    plan: {}, plans: [], zones: [], elements: [], mesas: [], tablePalette: [],
+    decorPalette: [
+        { type: 'bar', label: 'Barra' }, { type: 'wall', label: 'Muro' },
+        { type: 'plant', label: 'Planta' }, { type: 'label', label: 'Rótulo' },
+    ],
+    planId: '', selectedZone: null, selectedElement: null,
+    pending: false, saving: false, previewing: false, grid: true, guides: true, editorEnabled: true,
+    zoom: 1, pan: { x: 0, y: 0 }, history: [], future: [], gesture: null, dragItem: null, saved: '',
+    get canUndo() { return this.history.length > 0; },
+    get canRedo() { return this.future.length > 0; },
+    init() {
+        const initial = JSON.parse(this.$el.dataset.initial || '{}');
+        this.plan = initial.plan || {};
+        this.editorEnabled = true;
+        this.planId = String(this.plan.id || '');
+        this.plans = initial.plans || [];
+        this.zones = (initial.zones || []).map(zone => ({ ...zone, client_key: zone.client_key || this.key() }));
+        this.elements = (initial.elements || []).map(element => ({ ...element, client_key: element.client_key || this.key() }));
+        this.mesas = initial.mesas || initial.mesaPalette || [];
+        this.tablePalette = this.mesas.map(mesa => ({ id: Number(mesa.id), label: mesa.nombre || mesa.label, tipo: mesa.tipo, activa: mesa.activa }));
+        this.selectedZone = this.zones[0] || null;
+        this.saved = this.snapshotString();
+        this.$watch(() => this.snapshotString(), value => {
+            this.pending = value !== this.saved;
+        });
+        this.$el.addEventListener('keydown', event => this.editorKeydown(event));
+        this.$el.addEventListener('focusin', event => {
+            if (event.target.matches('.plan-property-fields input, .plan-property-fields select')) this.beginInspectorEdit();
+        });
+    },
+    key() { return `zone-${crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`}`; },
+    snapshot() {
+        return {
+            plan: { ...this.plan },
+            zones: this.zones.map(zone => ({ ...zone })),
+            elements: this.elements.map(element => ({ ...element })),
+            selectedZoneId: this.selectedZone?.id ?? null,
+            selectedZoneKey: this.selectedZone?.client_key ?? null,
+            selectedElementId: this.selectedElement?.id ?? null,
+            selectedElementKey: this.selectedElement?.client_key ?? null,
+        };
+    },
+    snapshotString() { return JSON.stringify(this.snapshot()); },
+    remember() {
+        this.history.push(this.snapshot());
+        if (this.history.length > 100) this.history.shift();
+        this.future = [];
+    },
+    restore(snapshot) {
+        this.plan = { ...snapshot.plan };
+        this.planId = String(this.plan.id || '');
+        this.zones = snapshot.zones.map(zone => ({ ...zone }));
+        this.elements = snapshot.elements.map(element => ({ ...element }));
+        this.selectedZone = this.zones.find(zone => (zone.id && zone.id === snapshot.selectedZoneId) || (zone.client_key && zone.client_key === snapshot.selectedZoneKey)) || null;
+        this.selectedElement = this.elements.find(element => (element.id && element.id === snapshot.selectedElementId) || (element.client_key && element.client_key === snapshot.selectedElementKey)) || null;
+        this.pending = this.snapshotString() !== this.saved;
+    },
+    undo() {
+        if (!this.canUndo) return;
+        this.future.push(this.snapshot());
+        this.restore(this.history.pop());
+    },
+    redo() {
+        if (!this.canRedo) return;
+        this.history.push(this.snapshot());
+        this.restore(this.future.pop());
+    },
+    markPending() {
+        if (this.pendingBeforeInput) {
+            this.history.push(this.pendingBeforeInput);
+            if (this.history.length > 100) this.history.shift();
+            this.future = [];
+            this.pendingBeforeInput = null;
+        }
+        this.pending = this.snapshotString() !== this.saved;
+    },
+    beginInspectorEdit() { this.pendingBeforeInput ||= this.snapshot(); },
+    zoomBy(delta) { this.zoom = Math.max(.5, Math.min(2.5, Number((this.zoom + delta).toFixed(2)))); },
+    center() { this.pan = { x: 0, y: 0 }; },
+    fit() { this.zoom = 1; this.center(); },
+    resolveRecord(records, idOrKey) {
+        return records.find(record => String(record.id ?? record.client_key) === String(idOrKey)) || null;
+    },
+    selectPlan(id) {
+        if (!id || String(id) === String(this.plan.id)) return;
+        if (this.pending && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cambiar de plano?')) {
+            this.planId = String(this.plan.id);
+            return;
+        }
+        this.loadPlan(id);
+    },
+    async loadPlan(id) {
+        try {
+            const response = await fetch(`${this.$el.dataset.showUrlBase}/${id}`, {
+                headers: { Accept: 'application/json' }, credentials: 'same-origin',
+            });
+            if (!response.ok) throw new Error();
+            const { data } = await response.json();
+            this.plan = data.plan;
+            this.planId = String(data.plan.id);
+            this.zones = (data.zones || []).map(zone => ({ ...zone, client_key: zone.client_key || this.key() }));
+            this.elements = (data.elements || []).map(element => ({ ...element, client_key: element.client_key || this.key() }));
+            this.selectedZone = this.zones[0] || null;
+            this.selectedElement = null;
+            this.history = []; this.future = [];
+            this.saved = this.snapshotString(); this.pending = false;
+            this.pendingBeforeInput = null;
+            this.$el.dataset.updateUrl = `${this.$el.dataset.updateUrlBase}/${id}`;
+        } catch {
+            this.planId = String(this.plan.id);
+            window.alert('No fue posible cargar ese plano.');
+        }
+    },
+    async createPlan() {
+        if (!this.editorEnabled || this.pending || this.saving) return;
+        const name = window.prompt('Nombre del nuevo plano');
+        if (!name?.trim()) return;
+        const width = Number(window.prompt('Ancho del plano en unidades', String(this.plan.width || 800)));
+        const height = Number(window.prompt('Alto del plano en unidades', String(this.plan.height || 520)));
+        if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+            window.alert('El ancho y el alto deben ser números enteros mayores que cero.');
+            return;
+        }
+        this.saving = true;
+        try {
+            const response = await fetch(this.$el.dataset.createUrl, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': this.$el.dataset.csrf },
+                body: JSON.stringify({ name: name.trim(), width, height }),
+            });
+            if (!response.ok) throw new Error();
+            if (response.redirected) {
+                window.location.assign(response.url);
+                return;
+            }
+            const result = await response.json();
+            const id = result.data?.plan?.id ?? result.data?.id ?? result.id;
+            if (!id) throw new Error();
+            await this.loadPlan(id);
+            const item = { id: Number(id), name: name.trim() };
+            if (!this.plans.some(plan => Number(plan.id) === Number(id))) this.plans.push(item);
+        } catch {
+            window.alert('No fue posible crear el plano.');
+        } finally {
+            this.saving = false;
+        }
+    },
+    async activatePlan() {
+        if (!this.editorEnabled || !this.plan.id || this.plan.active || this.pending || this.saving) return;
+        if (!window.confirm('¿Activar este plano para el tablero operativo?')) return;
+        this.saving = true;
+        try {
+            const url = this.$el.dataset.activateUrlTemplate.replace('__PLAN__', this.plan.id);
+            const response = await fetch(url, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'X-CSRF-TOKEN': this.$el.dataset.csrf },
+            });
+            if (!response.ok) throw new Error();
+            const { data } = await response.json();
+            this.plan.version = data.version;
+            this.plans = this.plans.map(plan => ({ ...plan, active: Number(plan.id) === Number(this.plan.id) }));
+            this.plan.active = true;
+            await this.loadPlan(this.plan.id);
+            window.dispatchEvent(new CustomEvent('plan-activated', { detail: { planId: this.plan.id } }));
+        } catch {
+            window.alert('No fue posible activar el plano.');
+        } finally {
+            this.saving = false;
+        }
+    },
+    addZone() {
+        this.remember();
+        const zone = { id: null, client_key: this.key(), name: `Zona ${this.zones.length + 1}`, x: 20, y: 20, width: 220, height: 160, rotation: 0, z_index: this.zones.length, locked: false };
+        this.zones.push(zone); this.selectedZone = zone; this.selectedElement = null;
+    },
+    startPaletteDrag(event, item) {
+        this.dragItem = item;
+        event.dataTransfer?.setData('text/plain', JSON.stringify(item));
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
+    },
+    addTable(table, point = null) {
+        if (this.elements.some(element => Number(element.mesa_id) === Number(table.id))) {
+            window.alert('Esta mesa ya está ubicada en este plano.');
+            return;
+        }
+        this.remember();
+        const element = { id: null, client_key: this.key(), zone_id: this.selectedZone?.id || null, zone_key: this.selectedZone?.id ? null : this.selectedZone?.client_key, mesa_id: Number(table.id), type: 'mesa', label: table.label || table.nombre, x: point?.x ?? 24, y: point?.y ?? 24, width: 100, height: 64, rotation: 0, z_index: this.elements.length, locked: false, color: '#166534' };
+        this.elements.push(element); this.selectedElement = element;
+    },
+    addDecor(item, point = null) {
+        this.remember();
+        const element = { id: null, client_key: this.key(), zone_id: this.selectedZone?.id || null, zone_key: this.selectedZone?.id ? null : this.selectedZone?.client_key, mesa_id: null, type: 'decor', label: item.label, x: point?.x ?? 24, y: point?.y ?? 24, width: 100, height: 64, rotation: 0, z_index: this.elements.length, locked: false, color: '#94a3b8' };
+        this.elements.push(element); this.selectedElement = element;
+    },
+    svgPoint(event) {
+        const svg = this.$el.querySelector('.plan-editor-svg');
+        if (!svg?.getScreenCTM()) return { x: 0, y: 0 };
+        const point = svg.createSVGPoint();
+        point.x = event.clientX; point.y = event.clientY;
+        const local = point.matrixTransform(svg.getScreenCTM().inverse());
+        return { x: Math.round(local.x), y: Math.round(local.y) };
+    },
+    dropElement(event) {
+        let item = this.dragItem;
+        try { item = JSON.parse(event.dataTransfer?.getData('text/plain')) || item; } catch { }
+        if (!item) return;
+        const point = this.svgPoint(event);
+        if (item.id) this.addTable(item, point); else this.addDecor(item, point);
+        this.dragItem = null;
+    },
+    canvasPointerDown(event) {
+        if (event.target.closest('.plan-element, .plan-zone, .plan-grip, .plan-rotate-grip') || this.previewing) return;
+        this.gesture = { type: 'pan', pointerId: event.pointerId, x: event.clientX, y: event.clientY, pan: { ...this.pan } };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    canvasPointerMove(event) {
+        if (!this.gesture || (this.gesture.pointerId !== undefined && event.pointerId !== this.gesture.pointerId)) return;
+        const dx = event.clientX - this.gesture.x, dy = event.clientY - this.gesture.y;
+        if (this.gesture.type === 'pan') this.pan = { x: this.gesture.pan.x + dx, y: this.gesture.pan.y + dy };
+        if (this.gesture.type === 'move') {
+            const point = this.svgPoint(event);
+            const target = this.gesture.target;
+            target.x = Math.max(0, Math.min(Number(this.plan.width) - target.width, point.x - this.gesture.offsetX));
+            target.y = Math.max(0, Math.min(Number(this.plan.height) - target.height, point.y - this.gesture.offsetY));
+            if (this.grid) { target.x = Math.round(target.x / 10) * 10; target.y = Math.round(target.y / 10) * 10; }
+        }
+        if (this.gesture.type === 'resize') {
+            const point = this.svgPoint(event), target = this.gesture.target;
+            target.width = Math.max(30, point.x - target.x); target.height = Math.max(24, point.y - target.y);
+        }
+        if (this.gesture.type === 'rotate') {
+            const point = this.svgPoint(event), target = this.gesture.target;
+            target.rotation = ((Math.round(Math.atan2(point.y - target.y, point.x - target.x) * 180 / Math.PI) + 360) % 360);
+        }
+    },
+    canvasPointerUp() {
+        if (this.gesture?.type !== 'pan' && this.gesture) this.pending = this.snapshotString() !== this.saved;
+        this.gesture = null;
+    },
+    beginElementDrag(event, idOrKey) { const element = this.resolveRecord(this.elements, idOrKey); this.selectElement(idOrKey); this.beginObjectDrag(event, element); },
+    beginZoneDrag(event, idOrKey) { const zone = this.resolveRecord(this.zones, idOrKey); this.selectZone(idOrKey); this.beginObjectDrag(event, zone); },
+    selectZone(idOrKey) { this.selectedZone = typeof idOrKey === 'object' ? idOrKey : this.resolveRecord(this.zones, idOrKey); this.selectedElement = null; },
+    beginObjectDrag(event, target) {
+        if (!target || target.locked || this.previewing) return;
+        this.remember();
+        const point = this.svgPoint(event);
+        this.gesture = { type: 'move', target, offsetX: point.x - target.x, offsetY: point.y - target.y };
+        event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
+    },
+    beginResize(event, type, idOrKey) {
+        const target = this.resolveRecord(type === 'zone' ? this.zones : this.elements, idOrKey);
+        if (!target || target.locked) return;
+        this.remember(); this.gesture = { type: 'resize', pointerId: event.pointerId, target };
+        event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
+    },
+    beginRotate(event, idOrKey) {
+        const target = this.resolveRecord(this.elements, idOrKey);
+        if (!target || target.locked) return;
+        this.remember(); this.gesture = { type: 'rotate', pointerId: event.pointerId, target };
+        event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
+    },
+    touchMove() {},
+    selectElement(idOrKey) { this.selectedElement = typeof idOrKey === 'object' ? idOrKey : this.resolveRecord(this.elements, idOrKey); this.selectedZone = null; },
+    assignElementZone(element, zone) {
+        this.remember();
+        element.zone_id = zone?.id || null;
+        element.zone_key = zone?.id ? null : (zone?.client_key || null);
+        this.pending = this.snapshotString() !== this.saved;
+    },
+    moveLayer(element, direction) { this.remember(); element.z_index = Math.max(0, Number(element.z_index || 0) + direction); },
+    duplicateDecor() {
+        if (!this.selectedElement || this.selectedElement.type === 'mesa') return;
+        this.remember();
+        const duplicate = { ...this.selectedElement, id: null, client_key: this.key(), x: this.selectedElement.x + 16, y: this.selectedElement.y + 16, z_index: this.elements.length };
+        this.elements.push(duplicate); this.selectedElement = duplicate;
+    },
+    confirmDelete() { this.$refs.deleteDialog.showModal(); },
+    confirmDeleteZone() {
+        if (!window.confirm('¿Eliminar zona? Los elementos de la zona quedarán sin zona.')) return;
+        this.remember();
+        const key = this.selectedZone?.client_key, id = this.selectedZone?.id;
+        this.zones = this.zones.filter(zone => zone !== this.selectedZone);
+        this.elements.forEach(element => {
+            if (element.zone_id === id) element.zone_id = null;
+            if (key && element.zone_key === key) element.zone_key = null;
+        });
+        this.selectedZone = null;
+    },
+    deleteSelected() {
+        this.remember();
+        if (this.selectedElement) this.elements = this.elements.filter(element => element !== this.selectedElement);
+        this.selectedElement = null;
+    },
+    moveTableToPlan() { window.alert('El movimiento entre planos no está disponible desde el borrador del editor.'); },
+    preview() { this.previewing = !this.previewing; },
+    async save() {
+        if (!this.editorEnabled || !this.pending || this.saving) return;
+        this.saving = true;
+        const snapshotBeingSaved = this.snapshotString();
+        const payload = {
+            version: Number(this.plan.version),
+            plan: { name: this.plan.name, width: Number(this.plan.width), height: Number(this.plan.height), active: Boolean(this.plan.active) },
+            zones: this.zones.map(zone => ({ id: zone.id, client_key: zone.client_key, name: zone.name, x: Number(zone.x), y: Number(zone.y), width: Number(zone.width), height: Number(zone.height), rotation: Number(zone.rotation || 0), z_index: Number(zone.z_index || 0), locked: Boolean(zone.locked) })),
+            elements: this.elements.map(element => ({ id: element.id, zone_id: element.zone_id, zone_key: element.zone_key, mesa_id: element.mesa_id, type: element.type, label: element.label, x: Number(element.x), y: Number(element.y), width: Number(element.width), height: Number(element.height), rotation: Number(element.rotation || 0), z_index: Number(element.z_index || 0), locked: Boolean(element.locked), color: element.color })),
+        };
+        try {
+            const response = await fetch(`${this.$el.dataset.updateUrlBase}/${this.plan.id}`, {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': this.$el.dataset.csrf },
+                body: JSON.stringify(payload),
+            });
+            if (response.status === 409) throw new Error('Este plano cambió en otro dispositivo. Vuelve a cargarlo antes de guardar tus cambios.');
+            if (!response.ok) throw new Error('No se pudo guardar. Verifica nombres, dimensiones y referencias del plano.');
+            const { data } = await response.json();
+            this.plan.version = data.version;
+            this.saved = snapshotBeingSaved; this.pending = this.snapshotString() !== this.saved;
+            if (!this.pending) { this.history = []; this.future = []; }
+            window.dispatchEvent(new CustomEvent('plan-saved', { detail: { planId: this.plan.id } }));
+        } catch (error) { window.alert(error.message || 'Error de red al guardar el plano.'); }
+        finally { this.saving = false; }
+    },
+    cancel() {
+        if (!this.pending || !window.confirm('¿Descartar los cambios sin guardar?')) return;
+        this.loadPlan(this.plan.id);
+    },
+    editorKeydown(event) {
+        if (event.target.matches('input,select,textarea')) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); this.undo(); }
+        else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); this.redo(); }
+        else if ((this.selectedElement || this.selectedZone) && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+            const target = this.selectedElement || this.selectedZone;
+            if (target.locked) return;
+            event.preventDefault(); this.remember();
+            const delta = event.shiftKey ? 10 : 1;
+            target.x = Math.max(0, target.x + (event.key === 'ArrowLeft' ? -delta : event.key === 'ArrowRight' ? delta : 0));
+            target.y = Math.max(0, target.y + (event.key === 'ArrowUp' ? -delta : event.key === 'ArrowDown' ? delta : 0));
+        } else if (event.key === 'Delete' && this.selectedElement) this.confirmDelete();
+    },
+}));
+
 Alpine.data('floorPlan', () => ({
     tables: [],
     selected: null,
@@ -69,6 +410,7 @@ Alpine.data('floorPlan', () => ({
         } catch {
             this.tables = [];
         }
+        this.refresh();
     },
     distribute(tables) {
         const counts = { billar: 0, consumo: 0 };
@@ -86,8 +428,8 @@ Alpine.data('floorPlan', () => ({
     normalize(table, fromApi = true) {
         const account = table.cuenta ?? table.cuenta_activa;
         const layout = table.layout || {};
-        const x = fromApi ? Number(layout.x || 0) / 800 * 100 : Number(table.x || 0);
-        const y = fromApi ? Number(layout.y || 0) / 520 * 100 : Number(table.y || 0);
+        const x = fromApi ? Number(layout.x || 0) : Number(table.x || 0);
+        const y = fromApi ? Number(layout.y || 0) : Number(table.y || 0);
         const details = account?.details ?? account?.detalles_vigentes ?? [];
         const total = Number(account?.total || 0);
         const paid = Number(account?.paid ?? account?.abonado ?? 0);
@@ -149,15 +491,39 @@ Alpine.data('floorPlan', () => ({
         const controller = new AbortController();
         this.pollController = controller;
         try {
-            const response = await fetch(this.$el.dataset.endpoint, {
+            const [response, planResponse] = await Promise.all([
+                fetch(this.$el.dataset.endpoint, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal,
+                }),
+                fetch(this.$el.dataset.operationalUrl, {
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json' },
                 signal: controller.signal,
-            });
+                }),
+            ]);
             if (!response.ok || response.redirected) return;
             const payload = await response.json();
-            if (!Array.isArray(payload.data) || !this.$el.isConnected) return;
-            const next = this.distribute(payload.data.map(table => this.normalize(table)));
+            if (!this.$el.isConnected) return;
+            const liveTables = Array.isArray(payload.data) ? payload.data : [];
+            let operational = { data: { plan: null, elements: [] } };
+            if (planResponse.ok && !planResponse.redirected) operational = await planResponse.json();
+            const plan = operational.data?.plan;
+            const geometry = new Map((operational.data?.elements || []).filter(element => element.mesa_id).map(element => [Number(element.mesa_id), element]));
+            const normalized = liveTables.map(table => this.normalize(table));
+            const merged = normalized.map(table => {
+                const layout = geometry.get(table.id);
+                return layout && plan ? {
+                    ...table,
+                    layout,
+                    x: Math.min(94, Math.max(6, Number(layout.x) / Number(plan.width || 800) * 100)),
+                    y: Math.min(90, Math.max(12, Number(layout.y) / Number(plan.height || 520) * 100)),
+                } : table;
+            });
+            const placedIds = new Set(merged.filter(table => geometry.has(table.id)).map(table => table.id));
+            const fallbackById = new Map(this.distribute(merged.filter(table => !placedIds.has(table.id))).map(table => [table.id, table]));
+            const next = merged.map(table => placedIds.has(table.id) ? table : fallbackById.get(table.id));
             const previous = this.selected?.id;
             this.tables = next;
             this.selected = next.find(table => table.id === previous) || null;
