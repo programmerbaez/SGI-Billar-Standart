@@ -1,0 +1,1 @@
+<x-layout titulo="Acceso restringido"><h1>Acceso restringido</h1><p class="muted mt-3">Tu usuario no tiene permiso para acceder a esta página.</p><a class="back mt-3" href="{{ route('tablero') }}">Volver al tablero</a></x-layout>
