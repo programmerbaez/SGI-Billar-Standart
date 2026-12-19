@@ -19,7 +19,7 @@ class ConfiguracionComercial extends Model
         return new self([
             'nombre_comercial' => 'SGI Billar',
             'tema_predeterminado' => 'auto',
-            'color_acento' => 'azul',
+            'color_acento' => 'verde',
         ]);
     }
 
@@ -31,9 +31,9 @@ class ConfiguracionComercial extends Model
     public function accentColor(bool $dark = false): string
     {
         $colors = $dark
-            ? ['azul' => '#719bff', 'verde' => '#65cc91', 'borgona' => '#f28ba5']
-            : ['azul' => '#2563eb', 'verde' => '#137a3c', 'borgona' => '#881337'];
+            ? ['azul' => '#719bff', 'verde' => '#8ada9e', 'borgona' => '#f28ba5']
+            : ['azul' => '#2563eb', 'verde' => '#15803d', 'borgona' => '#881337'];
 
-        return $colors[$this->color_acento] ?? ($dark ? '#719bff' : '#2563eb');
+        return $colors[$this->color_acento] ?? ($dark ? '#8ada9e' : '#15803d');
     }
 }

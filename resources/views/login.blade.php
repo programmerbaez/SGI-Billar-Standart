@@ -11,8 +11,9 @@
             <form method="post" action="{{ route('entrar') }}" class="grid gap-5" @submit="submitting = true">
                 @csrf
                 <label>Correo electrónico<input name="email" type="email" autocomplete="username" value="{{ old('email') }}" @error('email') aria-describedby="email-error" aria-invalid="true" @enderror required autofocus>@error('email')<span class="field-error" id="email-error">{{ $message }}</span>@enderror</label>
-                <label>Contraseña<span class="password-field"><input name="password" :type="revealed ? 'text' : 'password'" autocomplete="current-password" required><button type="button" class="password-toggle" @click="revealed = !revealed" :aria-label="revealed ? 'Ocultar contraseña' : 'Mostrar contraseña'" :aria-pressed="revealed" x-text="revealed ? 'Ocultar' : 'Mostrar'">Mostrar</button></span></label>
-                <button class="button primary justify-center" type="submit" :disabled="submitting"><span x-text="submitting ? 'Ingresando…' : 'Ingresar'"></span><x-icon name="flecha"/></button>
+                <label>Contraseña<span class="password-field"><input name="password" type="password" :type="revealed ? 'text' : 'password'" autocomplete="current-password" required><button type="button" class="password-toggle" @click="revealed = !revealed" :aria-label="revealed ? 'Ocultar contraseña' : 'Mostrar contraseña'" :aria-pressed="revealed" x-text="revealed ? 'Ocultar' : 'Mostrar'">Mostrar</button></span></label>
+                <a class="back justify-self-end" href="{{ route('password.request') }}">¿Olvidaste tu contraseña?</a>
+                <button class="button primary justify-center" type="submit" :disabled="submitting"><span x-text="submitting ? 'Ingresando…' : 'Ingresar'">Ingresar</span><x-icon name="flecha"/></button>
             </form>
             <a class="back" href="{{ route('portada') }}"><x-icon name="volver"/> Volver al billar y bar</a>
         </div>

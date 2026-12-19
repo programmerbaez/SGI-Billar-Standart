@@ -16,6 +16,8 @@ class AccesoController extends Controller
             throw ValidationException::withMessages(['email' => 'El correo o la contraseña son incorrectos.']);
         }
         $request->session()->regenerate();
+        $request->session()->forget('recovery');
+        $request->session()->put('auth.session_version', (int) $request->user()->session_version);
 
         return redirect()->intended(route('tablero'));
     }

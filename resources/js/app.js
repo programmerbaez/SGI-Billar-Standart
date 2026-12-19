@@ -1,4 +1,5 @@
 import Alpine from 'alpinejs';
+import { mountRecovery } from './password-recovery.js';
 
 // SVG has no native HTMLTemplateElement. Preserve the SVG children while
 // giving Alpine x-for/x-if a real template.content DocumentFragment.
@@ -30,6 +31,7 @@ const applyTheme = mode => {
     root.dataset.themeMode = themeMode;
     const accent = dark ? root.dataset.accentDark : root.dataset.accentLight;
     if (accent) root.style.setProperty('--accion', accent);
+    if (root.dataset.accentLight) root.style.setProperty('--accion-fill', root.dataset.accentLight);
 };
 
 applyTheme(themeMode);
@@ -37,6 +39,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
     if (themeMode === 'auto') applyTheme('auto');
 });
 document.addEventListener('DOMContentLoaded', () => {
+    mountRecovery();
     const selector = document.querySelector('#theme-mode');
     if (selector) {
         selector.value = themeMode;
@@ -46,6 +49,38 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch {}
             applyTheme(selector.value);
         });
+    }
+    const settings = document.querySelector('[data-establishment-settings]');
+    if (settings) {
+        const root = document.documentElement;
+        const colors = {
+            verde: ['#15803d', '#8ada9e'], azul: ['#2563eb', '#719bff'], borgona: ['#881337', '#f28ba5'],
+        };
+        const preview = () => {
+            const value = settings.querySelector('input[name=color_acento]:checked')?.value;
+            if (colors[value]) [root.dataset.accentLight, root.dataset.accentDark] = colors[value];
+            const mode = settings.querySelector('input[name=tema_predeterminado]:checked')?.value;
+            if (mode) applyTheme(mode);
+        };
+        settings.querySelectorAll('input[name=tema_predeterminado], input[name=color_acento]').forEach(input => input.addEventListener('change', preview));
+        const fields = [['settings-name', 'name', 'SGI Billar'], ['settings-address', 'address', 'Dirección comercial'], ['settings-phone', 'phone', 'Teléfono de contacto'], ['settings-message', 'message', '¡Gracias por tu visita!']];
+        fields.forEach(([id, key, fallback]) => {
+            const field = document.getElementById(id);
+            const target = settings.querySelector('[data-ticket-' + key + ']');
+            field?.addEventListener('input', () => { if (target) target.textContent = field.value.trim() || fallback; });
+        });
+        let previewUrl;
+        document.getElementById('settings-logo')?.addEventListener('change', event => {
+            const file = event.target.files[0];
+            const target = settings.querySelector('[data-logo-preview]');
+            if (!file || !target || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) return;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = URL.createObjectURL(file);
+            const image = document.createElement('img');
+            image.src = previewUrl; image.alt = 'Logotipo seleccionado';
+            target.replaceChildren(image);
+        });
+        window.addEventListener('pagehide', () => { if (previewUrl) URL.revokeObjectURL(previewUrl); });
     }
     const clock = document.querySelector('[data-local-time]');
     if (!clock) return;

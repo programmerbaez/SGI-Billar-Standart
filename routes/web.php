@@ -8,6 +8,8 @@ use App\Http\Controllers\GestionController;
 use App\Http\Controllers\InventarioController;
 use App\Http\Controllers\MesaController;
 use App\Http\Controllers\PlanoController;
+use App\Http\Controllers\PasswordRecoveryController;
+use App\Http\Middleware\RecoveryNoCache;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'portada')->name('portada');
@@ -15,10 +17,19 @@ Route::view('/', 'portada')->name('portada');
 Route::middleware('guest')->group(function () {
     Route::view('/ingresar', 'login')->name('login');
     Route::post('/ingresar', [AccesoController::class, 'entrar'])->middleware('throttle:8,1')->name('entrar');
+    Route::prefix('recuperar-clave')->middleware(RecoveryNoCache::class)->group(function () {
+        Route::get('/', [PasswordRecoveryController::class, 'create'])->name('password.request');
+        Route::post('/', [PasswordRecoveryController::class, 'store'])->name('password.email');
+        Route::get('/codigo', [PasswordRecoveryController::class, 'code'])->name('password.code');
+        Route::post('/codigo', [PasswordRecoveryController::class, 'verify'])->middleware('throttle:recovery-verify')->name('password.verify');
+        Route::post('/reenviar', [PasswordRecoveryController::class, 'resend'])->middleware('throttle:recovery-resend')->name('password.resend');
+        Route::get('/nueva', [PasswordRecoveryController::class, 'edit'])->name('password.reset');
+        Route::post('/nueva', [PasswordRecoveryController::class, 'update'])->name('password.update');
+    });
 });
 Route::post('/salir', [AccesoController::class, 'salir'])->middleware('auth')->name('salir');
 
-Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
+Route::middleware(['auth', 'session.current', 'rol:admin,mesero'])->group(function () {
     Route::get('/planos/operativo', [PlanoController::class, 'operativo'])->name('planos.operativo');
     Route::get('/tablero', [MesaController::class, 'index'])->name('tablero');
     Route::get('/tablero/datos', [MesaController::class, 'datos'])->name('tablero.datos');
@@ -33,7 +44,7 @@ Route::middleware(['auth', 'rol:admin,mesero'])->group(function () {
     Route::post('/cuentas/{cuenta}/pagar', [CobroController::class, 'pagar'])->name('cuentas.pagar');
 });
 
-Route::prefix('admin')->middleware(['auth', 'rol:admin'])->group(function () {
+Route::prefix('admin')->middleware(['auth', 'session.current', 'rol:admin'])->group(function () {
     Route::get('/establecimiento', [ConfiguracionComercialController::class, 'edit'])->name('establecimiento');
     Route::put('/establecimiento', [ConfiguracionComercialController::class, 'update'])->name('establecimiento.actualizar');
     Route::get('/planos/editor/{plano?}', [PlanoController::class, 'editor'])->name('planos.editor');

@@ -14,6 +14,7 @@
             document.documentElement.dataset.themeMode = mode;
             const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
             document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+            document.documentElement.style.setProperty('--accion-fill', document.documentElement.dataset.accentLight);
             document.documentElement.style.setProperty('--accion', dark
                 ? document.documentElement.dataset.accentDark
                 : document.documentElement.dataset.accentLight);
@@ -39,6 +40,9 @@
                 @foreach(['caja' => 'Caja y turnos', 'finanzas' => 'Finanzas', 'inventario' => 'Inventario', 'gestion' => 'Gestión'] as $ruta => $texto)
                     <a class="nav-link" title="{{ $texto }}" aria-current="{{ request()->routeIs($ruta) ? 'page' : 'false' }}" href="{{ route($ruta) }}"><x-icon :name="$ruta"/> <span>{{ $texto }}</span></a>
                 @endforeach
+                <a class="nav-link" title="Planos" aria-current="{{ request()->routeIs('planos.editor') ? 'page' : 'false' }}" href="{{ route('planos.editor') }}"><x-icon name="mesas"/> <span>Planos</span></a>
+                <span class="nav-group">Preferencias</span>
+                <a class="nav-link" title="Establecimiento" aria-current="{{ request()->routeIs('establecimiento') ? 'page' : 'false' }}" href="{{ route('establecimiento') }}"><x-icon name="gestion"/> <span>Establecimiento</span></a>
             @endif
         </nav>
         <div class="profile">

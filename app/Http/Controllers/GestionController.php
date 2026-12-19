@@ -75,7 +75,11 @@ class GestionController extends Controller
             OperacionCaja::exigir($request->user()->id !== $usuario->id || ($datos['activo'] && $datos['role'] === 'admin'), 'Tu cuenta debe conservar el acceso de administrador.');
             $usuario->update($datos);
             if (isset($datos['password']) || ! $datos['activo']) {
-                DB::table('sessions')->where('user_id', $usuario->id)->delete();
+                $usuario->forceFill(['session_version' => (int) $usuario->session_version + 1, 'remember_token' => \Illuminate\Support\Str::random(60)])->save();
+                \App\Models\PasswordResetCode::where('user_id', $usuario->id)->whereNull('used_at')->whereNull('revoked_at')->update(['revoked_at' => now()]);
+                if (config('session.driver') === 'database') {
+                    DB::connection(config('session.connection'))->table(config('session.table', 'sessions'))->where('user_id', $usuario->id)->delete();
+                }
             }
         });
 
